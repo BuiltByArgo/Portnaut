@@ -34,7 +34,7 @@ public enum Diagnostics {
         if windowsVersion.isOld {
             return "\(opening) This bottle is set to \(windowsVersion.title), and many current installers need Windows 10 or later: try again in a bottle set to Windows 10."
         }
-        return "\(opening) If that was unexpected, Diagnostics › Export Diagnostics… shows what it did."
+        return "\(opening) If that was unexpected, Help › Report a Problem… sends what it did."
     }
 
     static func formatted(_ seconds: TimeInterval) -> String {

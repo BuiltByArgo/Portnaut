@@ -67,6 +67,14 @@ final class AppModel: ObservableObject {
     @Published var coverArt: [String: NSImage] = [:]
     /// Entries whose cover art was looked for, so refresh doesn't read the disk every few seconds.
     private var artworkChecked: Set<String> = []
+    /// A program that crashed or closed with an error soon after starting: Portnaut offers a report.
+    @Published var problem: ProblemNotice?
+    /// The latest such problem since Portnaut opened, included when a report is made later.
+    @Published var lastProblem: ProblemNotice?
+    /// Report a Problem from a menu or the Diagnostics page: says what the report holds first.
+    @Published var confirmingReport = false
+    /// A report just saved: the alert says where it is and where to send it.
+    @Published var savedReport: SavedReport?
     /// Set when this launch is the first of a newer version: Portnaut says it was updated.
     @Published var updatedTo: String?
     /// Shown while a held update is about to install and Portnaut is about to close.
@@ -132,6 +140,18 @@ final class AppModel: ObservableObject {
     var selectedEntry: LibraryEntry? { entries.first { $0.id == selectedEntryID } ?? entries.first }
     var selectedBottle: Bottle? { library.bottles.first { $0.id == selectedBottleID } ?? library.bottles.first }
     func sessionActive(_ bottle: Bottle) -> Bool { sessions.contains(bottle.id) }
+    /// The person stopped this bottle's session: how it ended is not a problem to report.
+    func wasStopped(_ bottle: Bottle) -> Bool { stopRequested.contains(bottle.id) }
+    /// Shows a session's problem, if it had one, instead of a plain error. Returns whether it did.
+    @discardableResult
+    func noticeProblem(in bottle: Bottle, since offset: UInt64, kind: SessionKind = .program) -> Bool {
+        guard let notice = checkSession(bottle, since: offset, kind: kind) else { return false }
+        problem = notice
+        lastProblem = notice
+        // With -PortnautReportFolder (for checking reports) the report is also saved at once.
+        if UserDefaults.standard.string(forKey: "PortnautReportFolder") != nil { sendProblemReport(for: notice) }
+        return true
+    }
     func ready(_ bottle: Bottle) -> Bool { readyBottles.contains(bottle.id) }
 
     init() {
@@ -175,6 +195,12 @@ final class AppModel: ObservableObject {
         NotificationCenter.default.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { [weak self] note in
             guard let controller = note.object as? GCController else { return }
             MainActor.assumeIsolated { self?.controllerConnected(controller) }
+        }
+        // Launch argument for checking what happens after a game ends, such as a crash: -PortnautPlay <bottle id>/<game id>
+        if let id = UserDefaults.standard.string(forKey: "PortnautPlay") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                MainActor.assumeIsolated { if let self, let entry = self.entries.first(where: { $0.id == id }) { self.play(entry) } }
+            }
         }
         // Launch argument for checking the view: -PortnautCouchMode YES
         if UserDefaults.standard.bool(forKey: "PortnautCouchMode") {
@@ -356,17 +382,20 @@ final class AppModel: ObservableObject {
         }
     }
     /// `ended` replaces the usual "Session ended" line, for a step that leads somewhere.
-    private func startSession(_ bottle: Bottle, _ status: String, ended: String? = nil, _ run: @escaping () async throws -> Void) {
+    private func startSession(_ bottle: Bottle, _ status: String, ended: String? = nil, kind: SessionKind = .program, _ run: @escaping () async throws -> Void) {
         guard !busy, !sessionActive(bottle) else { return }
         stopRequested.remove(bottle.id)
         sessions.insert(bottle.id)
         message = status
+        // Where this session's lines start, to see afterwards whether it crashed.
+        let offset = service.logSize()
         Task {
             do {
                 try await run()
                 message = ended ?? "Session ended. \(bottle.name) is ready for next time."
+                noticeProblem(in: bottle, since: offset, kind: kind)
             } catch {
-                if !stopRequested.contains(bottle.id) { self.error = error.localizedDescription }
+                if !noticeProblem(in: bottle, since: offset, kind: kind), !stopRequested.contains(bottle.id) { self.error = error.localizedDescription }
             }
             sessions.remove(bottle.id); roundSessions.remove(bottle.id); refresh(); readLog()
             // Back to the couch library when the game closes.
@@ -390,7 +419,7 @@ final class AppModel: ObservableObject {
         }
     }
     func openLauncher(_ bottle: Bottle, next: String? = nil) {
-        startSession(bottle, ["Continue in the \(bottle.launcher?.title ?? "launcher") window.", next].compactMap { $0 }.joined(separator: " ")) { [service] in try await service.launchLauncher(bottle) }
+        startSession(bottle, ["Continue in the \(bottle.launcher?.title ?? "launcher") window.", next].compactMap { $0 }.joined(separator: " "), kind: .launcher) { [service] in try await service.launchLauncher(bottle) }
     }
     /// Will It Run? › Set Up: the bottle for the store the game is from (made if there is none), with
     /// the store's launcher installed or opened, so the game can be installed there as on a PC.
@@ -446,7 +475,7 @@ final class AppModel: ObservableObject {
             status = "Switching \(entry.bottle.name) to \(choice.renderer.title) for \(entry.game.name), then starting it…"
         }
         if entry.game.setupTrial?.next != nil { roundSessions.insert(entry.bottle.id) }
-        startSession(entry.bottle, status) { [service] in try await service.launchGame(entry.game, in: entry.bottle, compatibility: database) }
+        startSession(entry.bottle, status, kind: .game(entry.game)) { [service] in try await service.launchGame(entry.game, in: entry.bottle, compatibility: database) }
     }
     /// Play stays available while the bottle runs if its launcher can take the game.
     func canPlay(_ entry: LibraryEntry) -> Bool {
@@ -627,13 +656,16 @@ final class AppModel: ObservableObject {
             if !alongside { sessions.insert(bottle.id) }
             message = "Continue in the installer window. \(file.lastPathComponent)’s folder is drive H: until it finishes."
             let started = Date()
+            let offset = service.logSize()
             // An installer that closes at once may refuse the bottle's Windows version.
             let hint = { [bottle] in Diagnostics.installerEndedEarlyHint(seconds: Date().timeIntervalSince(started), windowsVersion: bottle.windowsVersion) }
             do {
                 let added = try await service.runInstaller(file, in: bottle, waitForSession: !alongside)
                 if !alongside { sessions.remove(bottle.id) }
                 refresh()
-                if added.isEmpty, let hint = hint() {
+                if noticeProblem(in: bottle, since: offset), added.isEmpty {
+                    message = "The installer stopped before it finished."
+                } else if added.isEmpty, let hint = hint() {
                     message = hint
                     if bottle.windowsVersion.isOld { self.error = hint }
                 } else if added.isEmpty {
@@ -644,7 +676,7 @@ final class AppModel: ObservableObject {
                 }
             } catch {
                 if !alongside { sessions.remove(bottle.id) }
-                self.error = [error.localizedDescription, hint()].compactMap { $0 }.joined(separator: " ")
+                if !noticeProblem(in: bottle, since: offset) { self.error = [error.localizedDescription, hint()].compactMap { $0 }.joined(separator: " ") }
                 refresh()
             }
         }
@@ -731,23 +763,15 @@ final class AppModel: ObservableObject {
         }.joined(separator: "\n\n")
         if logText.isEmpty { logText = runtimeReady ? "No activity yet." : "No activity yet. Prepare Portnaut to get started." }
     }
+    /// The same report as Report a Problem, saved where the person chooses, for sending another way.
     func exportDiagnostics() {
         readLog()
         let panel = NSSavePanel()
-        panel.message = "For help, attach this file to an email to \(Publisher.supportEmail). Paths in your home folder are shortened and passwords and tokens are removed; review it before you send it."
-        panel.nameFieldStringValue = "Portnaut-diagnostics.txt"
+        panel.message = "For help, attach this file to an email to \(Publisher.supportEmail). Your name, email addresses, passwords and tokens are removed; review it before you send it."
+        panel.nameFieldStringValue = ProblemReport.fileName()
         panel.allowedContentTypes = [.plainText]
         guard panel.runModal() == .OK, let destination = panel.url else { return }
-        var header = "Portnaut \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")\nmacOS: \(ProcessInfo.processInfo.operatingSystemVersionString)\n"
-        header += "Runtime: \(installedRuntime?.summary ?? "not prepared")\nRenderers: \(Renderer.allCases.map(\.title).joined(separator: ", "))\nRuntime ready: \(runtimeReady)\n"
-        for bottle in library.bottles {
-            header += "Bottle \(bottle.id): \(bottle.renderer.title), recommended \(recommendations[bottle.id]?.renderer.title ?? "?"); \(bottle.windowsVersion.title); High Resolution \(bottle.highResolution ? "on" : "off"); MSync \(bottle.msync ? "on" : "off"); frame limit \(bottle.options.frameRateLimit.map { "\($0) fps" } ?? "off"); HUD and latency log \(bottle.options.performanceHUD ? "on" : "off"); frame queue \(bottle.options.reduceFrameQueue ? "reduced" : "default"); games \(bottle.games.map(\.name).joined(separator: ", "))\n"
-        }
-        var report = (header + "\n" + logText).replacingOccurrences(of: NSHomeDirectory(), with: "~")
-        if let pattern = try? NSRegularExpression(pattern: "(?i)(token|password|authorization|sessionid|ticket)([=: ]+)([^\\s,;]+)") {
-            report = pattern.stringByReplacingMatches(in: report, range: NSRange(report.startIndex..., in: report), withTemplate: "$1$2[REDACTED]")
-        }
-        do { try report.write(to: destination, atomically: true, encoding: .utf8) }
+        do { try reportText(for: lastProblem).write(to: destination, atomically: true, encoding: .utf8) }
         catch { self.error = error.localizedDescription }
     }
 }

@@ -18,6 +18,14 @@ public enum WindowsVersion: String, Codable, CaseIterable, Sendable, Identifiabl
 public enum Launcher: String, Codable, CaseIterable, Sendable, Identifiable {
     case ubisoft, steam, ea, epic, battlenet, rockstar, gog, amazon
     public var id: String { rawValue }
+    /// The launcher's own log, which says what it tried when it shows an error of its own (such as
+    /// Epic's DP-06 install error). Problem reports include it.
+    public var diagnosticLog: String? {
+        switch self {
+        case .epic: "users/*/AppData/Local/EpicGamesLauncher/Saved/Logs/EpicGamesLauncher.log"
+        default: nil
+        }
+    }
     public var title: String {
         switch self {
         case .ubisoft: "Ubisoft Connect"

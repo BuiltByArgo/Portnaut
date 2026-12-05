@@ -493,6 +493,8 @@ public final class WineService: @unchecked Sendable {
             // Rockstar's games open the Rockstar Games Launcher from any store (GTA V and Red Dead
             // Redemption 2 bought on Steam or Epic too), so its Social Club window needs its fix everywhere.
             + (bottle.launcher == .rockstar ? "" : Launcher.rockstar.registry)
+            // Crash details go to C:\\Portnaut\\crash.log for problem reports, not to Wine's crash dialog.
+            + ProblemReport.crashRegistry
     }
     /// Wine's controller driver reads these when a session starts.
     static func controllerRegistry(_ settings: ControllerSettings) -> String {
@@ -528,9 +530,22 @@ public final class WineService: @unchecked Sendable {
     public func applyProfile(_ bottle: Bottle) async throws {
         let directory = paths.bottle(bottle).drive.appendingPathComponent("Portnaut")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try Data(Self.profile(for: bottle).utf8).write(to: directory.appendingPathComponent("profile.reg"), options: .atomic)
+        let profile = Self.profile(for: bottle)
+        try Data(profile.utf8).write(to: directory.appendingPathComponent("profile.reg"), options: .atomic)
         try await ProcessRunner.run(paths.wine(for: bottle.renderer), ["reg", "import", "C:\\Portnaut\\profile.reg"], environment: environment(for: bottle),
                                     directory: paths.bottle(bottle).drive, log: paths.setupLog, timeout: 30)
+        // Written only once the import worked, so a failed one is tried again next time.
+        try? Data(profile.utf8).write(to: directory.appendingPathComponent("profile.applied"), options: .atomic)
+    }
+
+    /// Applies the profile when it differs from the one last applied, as for a bottle made by an older
+    /// Portnaut: a new part of the profile (such as where crash details go) reaches existing bottles
+    /// before their next program starts, without waiting for a settings change.
+    /// Never stops the program from starting: a failure is in setup.log, and it is tried again next time.
+    func applyProfileIfChanged(_ bottle: Bottle) async {
+        let applied = paths.bottle(bottle).drive.appendingPathComponent("Portnaut/profile.applied")
+        if (try? String(contentsOf: applied, encoding: .utf8)) == Self.profile(for: bottle) { return }
+        try? await applyProfile(bottle)
     }
 
     /// Saves changed settings and applies the registry part, which takes effect for the next programs started.
@@ -597,6 +612,7 @@ public final class WineService: @unchecked Sendable {
         guard paths.runtimeReady, paths.bottle(bottle).ready else { throw PortnautError("Prepare Portnaut first.") }
         let winPath = try paths.bottle(bottle).windowsPath(executable)
         guard FileManager.default.fileExists(atPath: executable.path) else { throw PortnautError("The Windows program could not be found. Use Locate game or reinstall it.") }
+        await applyProfileIfChanged(bottle)
         let status = try await ProcessRunner.run(paths.wine(for: bottle.renderer), [winPath] + arguments, environment: environment(for: bottle, game: game),
                                                  directory: executable.deletingLastPathComponent(), log: paths.sessionLog, timeout: nil, allowFailure: true)
         // A launcher can exit while its child is still running. Track the entire prefix.
@@ -708,7 +724,7 @@ public final class WineService: @unchecked Sendable {
         if let start { recordSetupRound(recordPerformance(of: game, in: bottle, since: start), of: game, in: bottle) }
     }
 
-    func logSize() -> UInt64 { ((try? FileManager.default.attributesOfItem(atPath: paths.sessionLog.path))?[.size] as? NSNumber)?.uint64Value ?? 0 }
+    public func logSize() -> UInt64 { ((try? FileManager.default.attributesOfItem(atPath: paths.sessionLog.path))?[.size] as? NSNumber)?.uint64Value ?? 0 }
 
     /// Adds the session's summary to the game's records (the latest 20 are kept). Another bottle's
     /// game running at the same time would mix its lines in; Portnaut runs one session per bottle.
@@ -726,6 +742,26 @@ public final class WineService: @unchecked Sendable {
     public func waitForSessionEnd(_ bottle: Bottle) async throws {
         guard paths.runtimeReady else { return }
         try await ProcessRunner.run(paths.wineserver(for: bottle.renderer), ["-w"], environment: environment(for: bottle), log: paths.sessionLog, timeout: nil)
+        collectCrashDetails(bottle)
+    }
+    /// Moves the crash details Wine's debugger wrote during the session into session.log, after the
+    /// session's other lines, so the Diagnostics page and reports show them.
+    public func collectCrashDetails(_ bottle: Bottle) {
+        let file = paths.bottle(bottle).drive.appendingPathComponent(ProblemReport.crashFile)
+        guard let data = try? Data(contentsOf: file), !data.isEmpty else { return }
+        try? FileManager.default.removeItem(at: file)
+        let details = ProblemReport.trimmedCrashDetails(String(decoding: data, as: UTF8.self))
+        guard !details.isEmpty, let handle = try? FileHandle(forWritingTo: paths.sessionLog) else { return }
+        defer { try? handle.close() }
+        _ = try? handle.seekToEnd()
+        try? handle.write(contentsOf: Data("\n[\(ISO8601DateFormatter().string(from: Date()))] Crash details from Wine's debugger:\n\(details)\n".utf8))
+    }
+    /// session.log's lines from `offset` on: one session's lines when `offset` was its size at the start.
+    public func sessionLines(since offset: UInt64) -> String {
+        guard let handle = try? FileHandle(forReadingFrom: paths.sessionLog) else { return "" }
+        defer { try? handle.close() }
+        guard (try? handle.seek(toOffset: offset)) != nil, let data = try? handle.readToEnd() else { return "" }
+        return String(decoding: data, as: UTF8.self)
     }
     public func stop(_ bottle: Bottle) async throws {
         guard paths.runtimeReady else { return }
@@ -896,6 +932,7 @@ public final class WineService: @unchecked Sendable {
         }
         let before = Set(detectPrograms(in: bottle).map(\.id))
         try takeSnapshot(of: bottle, label: "Before installing \(file.lastPathComponent)", automatic: true)
+        await applyProfileIfChanged(bottle)
         let fm = FileManager.default
         let drive = paths.bottle(bottle).prefix.appendingPathComponent("dosdevices/\(Self.installerDrive):")
         try? fm.removeItem(at: drive)

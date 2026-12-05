@@ -76,7 +76,9 @@ struct DiagnosticsPage: View {
                 Button("Refresh log", action: model.readLog).buttonStyle(.bordered)
                 Button("Open log folder") { model.reveal(model.service.paths.logs) }.buttonStyle(.bordered)
                 Spacer()
-                Button("Export diagnostics…", action: model.exportDiagnostics).buttonStyle(.bordered)
+                Button("Save Report…", action: model.exportDiagnostics).buttonStyle(.bordered)
+                    .help("Saves the report without opening an email")
+                Button("Report a Problem…") { model.confirmingReport = true }.buttonStyle(.borderedProminent)
             }
             ScrollView([.vertical, .horizontal]) {
                 Text(model.logText).font(.system(size: 10, design: .monospaced)).foregroundStyle(Palette.muted).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(16)
@@ -85,7 +87,7 @@ struct DiagnosticsPage: View {
             .defaultScrollAnchor(.bottomLeading)
             .frame(height: 380).background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 10))
             HStack(spacing: 12) {
-                Text("Logs stay on this Mac. For help, email \(Publisher.supportEmail) with an exported report attached; review it before you send it.")
+                Text("Logs stay on this Mac. Report a Problem saves a report for you to email to \(Publisher.supportEmail); you can read it before you send it.")
                     .font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Link("Email Support ↗", destination: Publisher.supportMail).font(.system(size: 12))
