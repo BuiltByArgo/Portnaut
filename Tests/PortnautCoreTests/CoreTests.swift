@@ -877,7 +877,7 @@ final class CoreTests {
                 #expect(item.url.scheme == "https")
                 #expect(item.sha256.map { $0.count == 64 && $0.allSatisfy(\.isHexDigit) } ?? true)
             }
-            #expect(component.downloads.allSatisfy { $0.sha256 != nil } == (component == .vcrun2013 || component == .vcrun2010 || component == .d3dx))
+            #expect(component.downloads.allSatisfy { $0.sha256 != nil } == (component == .vcrun2013 || component == .vcrun2010 || component == .d3dx || component == .gmdls))
         }
         #expect(WindowsComponent.d3dx.dllOverrides.contains("d3dx9_43") && WindowsComponent.d3dx.dllOverrides.contains("d3dcompiler_43"))
         #expect(WindowsComponent.isD3DXPackage("Jun2010_d3dx9_43_x64.cab") && WindowsComponent.isD3DXPackage("Aug2009_D3DCompiler_42_x86.cab"))

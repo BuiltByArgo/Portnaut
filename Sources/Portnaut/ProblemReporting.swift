@@ -29,6 +29,8 @@ struct ProblemNotice: Identifiable, Equatable {
     /// The session's own lines in session.log, Wine's crash details included.
     var lines: String
     var date = Date()
+    /// A Windows component the log says the program looked for and the bottle lacks, offered in the alert.
+    var missingComponent: WindowsComponent?
 }
 
 extension AppModel {
@@ -60,7 +62,10 @@ extension AppModel {
         else if case .game(let game) = kind, game.programName.caseInsensitiveCompare(culprit) == .orderedSame { name = game.name }
         else if let launcher = current.launcher, (launcher.executable as NSString).lastPathComponent.caseInsensitiveCompare(culprit) == .orderedSame { name = launcher.title }
         else { name = (culprit as NSString).deletingPathExtension }
-        return ProblemNotice(name: name, bottleID: bottle.id, outcome: outcome, lines: lines)
+        var notice = ProblemNotice(name: name, bottleID: bottle.id, outcome: outcome, lines: lines)
+        // Wine's DirectMusic found no General MIDI sound bank (Mall Tycoon 3 crashed right after this line).
+        if lines.contains(WindowsComponent.missingGeneralMIDILine), current.components[WindowsComponent.gmdls.rawValue] == nil { notice.missingComponent = .gmdls }
+        return notice
     }
 
     // MARK: - Writing the report
@@ -153,13 +158,23 @@ extension AppModel {
 /// The alert after a program crashes, and the one Report a Problem shows before making a report.
 struct ProblemAlerts: ViewModifier {
     @ObservedObject var model: AppModel
+    static func message(for notice: ProblemNotice) -> String {
+        let what = notice.outcome.explanation(name: notice.name)
+        if let component = notice.missingComponent {
+            return "\(what) It looked for Windows’ \(component.title), which this bottle doesn’t have: older games play their music with it. Install it, then start \(notice.name) again. \(component.title) is Microsoft software under Microsoft’s licence terms; Portnaut downloads it \(component.downloadSource), so by installing it you accept those terms."
+        }
+        return "\(what) A report helps find out why: Portnaut saves one to your Downloads folder for you to email to \(Publisher.name). Your name, email addresses and passwords are left out, and nothing is sent unless you send it."
+    }
     func body(content: Content) -> some View {
         content
-            .alert(model.problem.map { $0.outcome.headline(name: $0.name) } ?? "", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
-                Button("Report a Problem…") { let notice = model.problem; model.problem = nil; model.sendProblemReport(for: notice) }
+            .alert(model.problem.map { $0.outcome.headline(name: $0.name) } ?? "", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } }), presenting: model.problem) { notice in
+                if let component = notice.missingComponent, let bottle = model.library.bottle(notice.bottleID) {
+                    Button("Accept and Install") { model.problem = nil; model.installComponent(component, in: bottle) }
+                }
+                Button("Report a Problem…") { model.problem = nil; model.sendProblemReport(for: notice) }
                 Button("OK", role: .cancel) { model.problem = nil }
-            } message: {
-                Text((model.problem.map { $0.outcome.explanation(name: $0.name) } ?? "") + " A report helps find out why: Portnaut saves one to your Downloads folder for you to email to \(Publisher.name). Your name, email addresses and passwords are left out, and nothing is sent unless you send it.")
+            } message: { notice in
+                Text(Self.message(for: notice))
             }
             .alert("Report saved", isPresented: Binding(get: { model.savedReport != nil }, set: { if !$0 { model.savedReport = nil } }), presenting: model.savedReport) { report in
                 Button("Write Email") { model.writeReportEmail(report) }

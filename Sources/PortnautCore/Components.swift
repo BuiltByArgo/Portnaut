@@ -14,7 +14,7 @@ public struct ComponentDownload: Sendable {
 /// Microsoft runtimes some programs need, installed the way winetricks does: the official
 /// installers run silently, then Wine is told to prefer Microsoft's DLLs over its own.
 public enum WindowsComponent: String, CaseIterable, Sendable, Identifiable {
-    case vcrun2022, vcrun2013, vcrun2010, dotnetDesktop8, d3dx
+    case vcrun2022, vcrun2013, vcrun2010, dotnetDesktop8, d3dx, gmdls
     public var id: String { rawValue }
 
     public var title: String {
@@ -24,6 +24,7 @@ public enum WindowsComponent: String, CaseIterable, Sendable, Identifiable {
         case .vcrun2010: "Visual C++ 2010"
         case .dotnetDesktop8: ".NET Desktop Runtime 8"
         case .d3dx: "DirectX 9–11 helper libraries"
+        case .gmdls: "General MIDI sound bank"
         }
     }
     public var detail: String {
@@ -33,6 +34,7 @@ public enum WindowsComponent: String, CaseIterable, Sendable, Identifiable {
         case .vcrun2010: "C++ runtime for older games built with Visual Studio 2010 (msvcp100, msvcr100)."
         case .dotnetDesktop8: "For tools such as mod managers built on .NET 8 (WPF and Windows Forms), 64- and 32-bit. Older .NET Framework programs use Wine Mono, built in."
         case .d3dx: "D3DX 9, 10 and 11 and the D3DCompiler from the June 2010 DirectX package, for games that ship without them. Only these libraries are copied in, as winetricks does; audio and input stay Wine’s."
+        case .gmdls: "Windows’ General MIDI instruments (gm.dls, by Roland), for older games that play music through DirectMusic: without it some crash when they start. Only this file is copied in, from the April 2006 DirectX package, as winetricks does."
         }
     }
     public var downloadSize: String {
@@ -42,6 +44,7 @@ public enum WindowsComponent: String, CaseIterable, Sendable, Identifiable {
         case .vcrun2010: "10 MB"
         case .dotnetDesktop8: "107 MB"
         case .d3dx: "96 MB"
+        case .gmdls: "55 MB"
         }
     }
 
@@ -67,8 +70,24 @@ public enum WindowsComponent: String, CaseIterable, Sendable, Identifiable {
         case .d3dx:
             return [ComponentDownload(url: URL(string: "https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe")!, fileName: "directx_Jun2010_redist.exe",
                                       sha256: "053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b", arguments: [])]
+        case .gmdls:
+            // Microsoft no longer hosts this package; the Internet Archive's copy of Microsoft's link
+            // is the one winetricks uses, and the hash proves it is Microsoft's original file.
+            return [ComponentDownload(url: URL(string: "https://web.archive.org/web/20100920035904/https://download.microsoft.com/download/3/9/7/3972f80c-5711-4e14-9483-959d48a2d03b/directx_apr2006_redist.exe")!,
+                                      fileName: "directx_apr2006_redist.exe",
+                                      sha256: "dd8c3d401efe4561b67bd88475201b2f62f43cd23e4acc947bb34a659fa74952", arguments: [])]
         }
     }
+
+    /// Where the download comes from, for the question before installing.
+    public var downloadSource: String {
+        self == .gmdls ? "from the Internet Archive’s copy of Microsoft’s download, checked against Microsoft’s original" : "from Microsoft"
+    }
+
+    /// gm16.dls in the April 2006 package's DirectX.cab, installed as gm.dls (3,440,660 bytes).
+    static let generalMIDISHA256 = "3229b09b9d7d9f3f4793b0d9b34fe6abc75cfa4a2503c0c90f43ff651ba7f2c0"
+    /// The log line Wine's DirectMusic writes when a game asks for the sound bank and it is missing.
+    public static let missingGeneralMIDILine = "get_system_default_gm_path"
 
     /// Wine prefers its own builtin for these; after installing, Microsoft's are used first.
     public var dllOverrides: [String] {
@@ -78,6 +97,7 @@ public enum WindowsComponent: String, CaseIterable, Sendable, Identifiable {
         case .vcrun2010: ["msvcp100", "msvcr100", "vcomp100", "atl100"]
         case .dotnetDesktop8: []
         case .d3dx: (24...43).map { "d3dx9_\($0)" } + ["d3dx10"] + (33...43).map { "d3dx10_\($0)" } + ["d3dx11_42", "d3dx11_43"] + (33...43).map { "d3dcompiler_\($0)" }
+        case .gmdls: []
         }
     }
 

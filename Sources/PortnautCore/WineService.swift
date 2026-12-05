@@ -853,6 +853,8 @@ public final class WineService: @unchecked Sendable {
         try takeSnapshot(of: bottle, label: "Before installing \(component.title)", automatic: true)
         if component == .d3dx {
             try await installD3DX(from: files[0].1, into: paths.bottle(bottle))
+        } else if component == .gmdls {
+            try await installGeneralMIDI(from: files[0].1, into: paths.bottle(bottle))
         } else {
             let folder = paths.bottle(bottle).drive.appendingPathComponent("Portnaut/Components")
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -874,6 +876,28 @@ public final class WineService: @unchecked Sendable {
         updated.components[component.rawValue] = Date()
         try await update(updated)
         await progress(SetupProgress(1, "\(component.title) is installed in \(bottle.name)"))
+    }
+
+    /// Copies gm16.dls out of the April 2006 DirectX package as gm.dls into both drivers folders, as
+    /// winetricks gmdls does: 64-bit programs look in system32, 32-bit ones in syswow64. Wine's
+    /// DirectMusic reads it from C:\\windows\\system32\\drivers\\gm.dls, set in every new prefix.
+    func installGeneralMIDI(from package: URL, into bottlePaths: BottlePaths) async throws {
+        let fm = FileManager.default
+        let stage = paths.cache.appendingPathComponent("Components/.gmdls-" + UUID().uuidString)
+        try fm.createDirectory(at: stage, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: stage) }
+        let tar = URL(fileURLWithPath: "/usr/bin/tar")
+        try await ProcessRunner.run(tar, ["-xf", package.path, "-C", stage.path, "DirectX.cab"], log: paths.setupLog, timeout: 120)
+        try await ProcessRunner.run(tar, ["-xf", stage.appendingPathComponent("DirectX.cab").path, "-C", stage.path, "gm16.dls"], log: paths.setupLog, timeout: 120)
+        let bank = stage.appendingPathComponent("gm16.dls")
+        try FileIntegrity.verify(bank, expected: WindowsComponent.generalMIDISHA256)
+        for system in ["windows/system32", "windows/syswow64"] {
+            let drivers = bottlePaths.drive.appendingPathComponent(system).appendingPathComponent("drivers")
+            try fm.createDirectory(at: drivers, withIntermediateDirectories: true)
+            let target = drivers.appendingPathComponent("gm.dls")
+            try? fm.removeItem(at: target)
+            try fm.copyItem(at: bank, to: target)
+        }
     }
 
     /// Copies D3DX and D3DCompiler out of the DirectX package with the Mac's tar, which reads

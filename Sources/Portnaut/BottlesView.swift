@@ -264,7 +264,7 @@ struct BottleDetail: View {
                     // Microsoft's installers run silently, so the user accepts Microsoft's terms here instead.
                     ConfirmingButton(title: bottle.components[component.rawValue] == nil ? "Install · \(component.downloadSize)" : "Reinstall",
                                      prompt: "Install \(component.title) in \(bottle.name)?",
-                                     detail: "\(component.title) is Microsoft software under Microsoft’s licence terms. Portnaut downloads it from Microsoft and installs it without showing Microsoft’s installer, so by installing it you accept those terms.",
+                                     detail: "\(component.title) is Microsoft software under Microsoft’s licence terms. Portnaut downloads it \(component.downloadSource) and installs it without showing Microsoft’s installer, so by installing it you accept those terms.",
                                      action: "Accept and Install") { model.installComponent(component, in: bottle) }
                         .fixedSize().disabled(model.busy || !usable)
                 }
@@ -287,7 +287,7 @@ struct BottleDetail: View {
         switch launcher {
         case .steam: "Games Steam installs join your library as soon as they finish downloading and start through Steam, also while Steam is open. Steam’s window is drawn in software: on Wine’s Mac driver its browser cannot draw from a separate GPU process."
         case .ea: "Games the EA app installs join your library once their install record is written; Find Programs lists any others. Games with EA’s kernel anti-cheat do not run under Wine."
-        case .epic: "Games the Epic Games Launcher installs join your library once it records them, and start through the launcher, which signs them in to Epic’s online services. Fortnite does not run under Wine."
+        case .epic: "The Epic Games Launcher signs in and shows your library, but installing games from it fails under Wine for now: Epic’s error DP-06 appears for every folder. Games that are installed join your library and start through the launcher. Fortnite does not run under Wine."
         case .battlenet: "Battle.net gives each game a folder of its own: Find Programs lists the ones with a shortcut, and Add Game… adds any other. World of Warcraft, Hearthstone and StarCraft II have Mac versions of their own. Call of Duty’s anti-cheat does not run under Wine."
         case .rockstar: "Keep this bottle on DXMT or DXVK: on D3DMetal the Rockstar Games Launcher fails to initialize. Find Programs lists the games in Rockstar’s games folder; they open the launcher themselves when they need it. GTA Online does not run under Wine: its anti-cheat blocks it. Story modes are not affected."
         case .gog: "GOG games are DRM-free: they join your library once installed and start without Galaxy. GOG’s offline installers work through Install from File too. Galaxy draws its window in software, which Portnaut sets before it starts."

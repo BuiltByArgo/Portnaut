@@ -82,6 +82,9 @@ struct ProblemReportTests {
         let bare = "[t] wine C:\\Steam\\steam.exe\nwine: Unhandled page fault on read access to 00000000 at address 00401000 (thread 0024), starting debugger...\n"
         #expect(!ProblemReport.outcome(of: bare)!.isProblem(expected: ["steam.exe"], launcherSession: true))
         #expect(ProblemReport.outcome(of: bare)!.isProblem)
+        // A game started directly whose own pre-launcher starts the program that crashes: counts.
+        let child = "[t] wine C:\\Games\\Tycoon\\Launcher.exe\nwine: Unhandled page fault on read access to 00000000 at address 00401000 (thread 0024), starting debugger...\n00000030 (D) C:\\Games\\Tycoon\\Game.exe\n"
+        #expect(ProblemReport.outcome(of: child)!.isProblem(expected: ["Launcher.exe"], launcherSession: false))
     }
 
     @Test func testLongRunningTimesAreInMinutes() {
@@ -217,6 +220,21 @@ struct ProblemReportTests {
         #expect(ProblemReport.mailSubject(version: "0.14.0", program: nil) == "Portnaut 0.14.0 problem")
         #expect(ProblemReport.mailBody(fileName: "r.txt", attached: false).contains("Please attach the report from your Downloads folder"))
         #expect(ProblemReport.mailBody(fileName: "r.txt", attached: true).contains("The report is attached: r.txt."))
+    }
+
+    @Test func testGeneralMIDISoundBank() {
+        let bank = WindowsComponent.gmdls
+        #expect(bank.dllOverrides.isEmpty)
+        #expect(bank.downloads.count == 1)
+        let download = bank.downloads[0]
+        // The Internet Archive's copy of Microsoft's own link, pinned to Microsoft's original file.
+        #expect(download.url.host == "web.archive.org")
+        #expect(download.url.absoluteString.hasSuffix("https://download.microsoft.com/download/3/9/7/3972f80c-5711-4e14-9483-959d48a2d03b/directx_apr2006_redist.exe"))
+        #expect(download.sha256 == "dd8c3d401efe4561b67bd88475201b2f62f43cd23e4acc947bb34a659fa74952")
+        #expect(bank.downloadSource.contains("Internet Archive"))
+        #expect(WindowsComponent.d3dx.downloadSource == "from Microsoft")
+        // The line Wine's DirectMusic wrote just before Mall Tycoon 3 crashed.
+        #expect("011c:err:dmloader:get_system_default_gm_path Unable to find system path, default collection will not be available".contains(WindowsComponent.missingGeneralMIDILine))
     }
 
     @Test func testEpicLogIsIncluded() {

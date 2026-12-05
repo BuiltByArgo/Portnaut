@@ -13,14 +13,15 @@ public struct SessionOutcome: Equatable, Sendable {
     public var crashedPrograms: [String] = []
     public var crashed: Bool { crashLine != nil }
 
-    /// Whether to offer a report. `expected` are the programs the session is about: the one started,
-    /// and the game when a launcher starts it. A crash counts when one of them crashed, not a helper
-    /// such as a launcher's web view. In a launcher's session the first process's exit code says
-    /// nothing (Steam's restarts itself with code 42), so only a direct program's error exit within
-    /// half a minute counts; a program the person closes after a while exits however it likes.
+    /// Whether to offer a report. In a program's own session any crash counts, a game's helper or
+    /// pre-launcher included. In a launcher's session (`launcherSession`) a crash counts only when
+    /// Wine's debugger names one of `expected` (the launcher, and the game it starts), not a helper
+    /// such as its web view, and the first process's exit code says nothing (Steam restarts itself
+    /// with code 42). An error exit counts only within half a minute: a program the person closes
+    /// after a while exits however it likes.
     public func isProblem(expected: [String], launcherSession: Bool) -> Bool {
         if crashed {
-            if crashedPrograms.isEmpty { return !launcherSession }
+            guard launcherSession else { return true }
             return crashedPrograms.contains { crashed in expected.contains { $0.caseInsensitiveCompare(crashed) == .orderedSame } }
         }
         guard !launcherSession, let exitCode, exitCode != 0 else { return false }

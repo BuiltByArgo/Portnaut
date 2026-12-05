@@ -10,14 +10,14 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.14.0" src="https://img.shields.io/badge/version-0.14.0-FF8A3D">
+  <img alt="Version 0.14.1" src="https://img.shields.io/badge/version-0.14.1-FF8A3D">
   <img alt="macOS 14.6 or later" src="https://img.shields.io/badge/macOS-14.6%2B-141B3A">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple%20silicon-M1%20or%20later-141B3A">
   <img alt="Free, MIT licence" src="https://img.shields.io/badge/licence-MIT-141B3A">
 </p>
 
 <p align="center">
-  <a href="https://github.com/BuiltByArgo/Portnaut/releases/latest"><img alt="Download Portnaut 0.14.0" src="https://img.shields.io/badge/Download%20Portnaut-0.14.0-FF8A3D?style=for-the-badge"></a>
+  <a href="https://github.com/BuiltByArgo/Portnaut/releases/latest"><img alt="Download Portnaut 0.14.1" src="https://img.shields.io/badge/Download%20Portnaut-0.14.1-FF8A3D?style=for-the-badge"></a>
   <a href="https://ko-fi.com/A2H229BWWV"><img alt="Support Portnaut on Ko-fi" src="https://img.shields.io/badge/Support%20Portnaut-Ko--fi-72A4F2?style=for-the-badge&logo=kofi&logoColor=white"></a>
   <a href="https://portnaut.com"><img alt="Portnaut's website" src="https://img.shields.io/badge/Website-portnaut.com-141B3A?style=for-the-badge"></a>
 </p>
@@ -104,8 +104,8 @@ update from inside the app too, with a snapshot first and a way back.
   Amazon Games join the library as they install; **Find Programs** lists anything else.
 - **Controllers:** recognised through SDL (Xbox, PlayStation, Switch and most others) and shown to
   games as Xbox controllers, with a test panel.
-- **Windows components:** Visual C++ runtimes, .NET Desktop Runtime 8 and the DirectX 9–11 helper
-  libraries, from Microsoft.
+- **Windows components:** Visual C++ runtimes, .NET Desktop Runtime 8, the DirectX 9–11 helper
+  libraries, and the General MIDI sound bank that older games play their music with.
 - **Performance records:** frame rate, lows and GPU time for every session, to compare renderers.
 - **Settings** (⌘,): the Windows version new bottles start with, performance recording for every bottle, and cover art.
 - **Cover art** for Steam games in the library and Couch Mode, from the copies Steam keeps on your Mac.
@@ -154,6 +154,7 @@ Portnaut itself contains only its own code. When you ask it to, it downloads:
 | D3DMetal, DXVK, GStreamer, SDL and support libraries | The Sikarugir project's public template on GitHub | Apple's Game Porting Toolkit licence for D3DMetal; open-source licences for the rest |
 | Game launchers (Steam, the EA app, Ubisoft Connect, the Epic Games Launcher, Battle.net, the Rockstar Games Launcher, GOG Galaxy, Amazon Games) | Their publishers: Valve, Electronic Arts, Ubisoft, Epic Games, Blizzard, Rockstar Games, GOG and Amazon | Their own terms, which their installers show |
 | Visual C++, .NET and DirectX components | Microsoft | Microsoft's terms; Portnaut asks you to accept them first |
+| General MIDI sound bank (gm.dls) | Microsoft's DirectX package of April 2006, which Microsoft no longer hosts: the Internet Archive's copy of Microsoft's download, checked against the original | Microsoft's terms; Portnaut asks you to accept them first |
 | The compatibility list behind Will It Run? (a copy ships in the app) | Highball's public database: [highball-db](https://github.com/gauthierpiarrette/highball-db) | CC0; predictions from ProtonDB's Linux reports under the ODbL; the anti-cheat list from Are We Anti-Cheat Yet? under MIT |
 
 Every runtime download is checked against a published SHA-256 checksum before it's installed. Full
