@@ -233,8 +233,10 @@ public struct DownloadArtifact: Sendable {
     public let sha256: String
     public static let wine = DownloadArtifact(name: "highball-wine.tar.gz", url: URL(string: "https://github.com/gauthierpiarrette/highball-engine/releases/download/engine-wine-11.0-20261014T003801Z-0024-app-packages-0023-spatial-mixer/engine-wine-11.0-20261014T003801Z-0024-app-packages-0023-spatial-mixer.tar.gz")!, sha256: "1d1a130c0108a4bbb88cd289c3c313292868c3b84010eb315801eba43026e3e8")
     public static let dxmt = DownloadArtifact(name: "highball-dxmt.tar.gz", url: URL(string: "https://github.com/gauthierpiarrette/highball-engine/releases/download/dxmt-highball-20260930T161516Z-a444716/dxmt-highball-20260930T161516Z-a444716.tar.gz")!, sha256: "96feaf5d98d3c6cdc3edea9503e2891d435df8d5bfdf7d3f6998a56ec62bbd58")
-    /// The Sikarugir template: support libraries, plus the D3DMetal, DXVK and D9VK renderers.
-    public static let support = DownloadArtifact(name: "highball-runtime.tar.xz", url: URL(string: "https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.11.tar.xz")!, sha256: "9fa15479e7ff6abd99c1d07be285fb95f41fc6991586502427152b1f7d6ccb8a")
+    /// The Sikarugir template: support libraries, plus the D3DMetal, DXVK and D9VK renderers. Sikarugir's
+    /// own v1.0 release now holds only its newest template (1.0.11 went in December 2026, so Prepare got
+    /// a 404); this is Highball's unmodified copy, the one its engine manifests use, with the same hash.
+    public static let support = DownloadArtifact(name: "highball-runtime.tar.xz", url: URL(string: "https://github.com/gauthierpiarrette/highball-engine/releases/download/inputs-sikarugir-v1.0/Template-1.0.11.tar.xz")!, sha256: "9fa15479e7ff6abd99c1d07be285fb95f41fc6991586502427152b1f7d6ccb8a")
 }
 
 public enum FileIntegrity {

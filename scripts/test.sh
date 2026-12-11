@@ -9,4 +9,6 @@ args=()
 if [[ -f "$plugin" ]]; then
   args=(-Xswiftc -load-plugin-library -Xswiftc "$plugin")
 fi
-swift test --package-path "$project" --scratch-path "$build_dir" --disable-xctest "${args[@]}"
+# ${args[@]+…}: macOS's bash 3.2 treats an empty array as unset under set -u (when Xcode, not the
+# Command Line Tools, is selected and no plugin path is needed).
+swift test --package-path "$project" --scratch-path "$build_dir" --disable-xctest ${args[@]+"${args[@]}"}

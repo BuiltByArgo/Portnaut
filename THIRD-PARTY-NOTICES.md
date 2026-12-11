@@ -24,7 +24,7 @@ Compatibility components are downloaded separately from their maintainers. The s
 
 ## Support libraries and renderers — Template 1.0.11
 
-- Download: https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.11.tar.xz
+- Download: https://github.com/gauthierpiarrette/highball-engine/releases/download/inputs-sikarugir-v1.0/Template-1.0.11.tar.xz (Highball's unmodified copy of the Sikarugir project's Template 1.0.11, first published at https://github.com/Sikarugir-App/Template/releases/tag/v1.0, which now holds only newer templates)
 - SHA-256: `9fa15479e7ff6abd99c1d07be285fb95f41fc6991586502427152b1f7d6ccb8a`
 - From `Contents/Frameworks`, Portnaut installs the top-level `.dylib` libraries, the GStreamer framework, and three renderers from `renderer/`, each into its own APFS clone of the Wine engine. The proprietary wrapper launcher and Sikarugir SDK are excluded.
 - **D3DMetal** (`renderer/d3dmetal`, Game Porting Toolkit 3.0-3): Apple's evaluation environment for Windows games, under Apple's licence (included as `D3DMetal-License.rtf` in the D3DMetal copy). It covers non-commercial use for developing, testing and evaluating games on Apple hardware, and does not allow modification; Portnaut installs the files unmodified, in Apple's `lib/external` and `lib/wine` layout.

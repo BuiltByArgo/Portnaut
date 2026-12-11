@@ -101,8 +101,17 @@ public final class WineService: @unchecked Sendable {
         let session = URLSession(configuration: config)
         defer { session.finishTasksAndInvalidate() }
         let (temporary, response) = try await session.download(for: request)
-        guard let response = response as? HTTPURLResponse, response.statusCode == 200, response.url?.scheme == "https" else {
-            throw PortnautError("The download server returned an error. Check your connection and retry.")
+        // The file and the server's answer, so a report says which download failed and how (a 404 is a
+        // moved file, not the person's connection).
+        guard let response = response as? HTTPURLResponse else {
+            throw PortnautError("Couldn’t download \(url.lastPathComponent): no answer from the server. Check your connection and retry.")
+        }
+        guard response.statusCode == 200 else {
+            let hint = response.statusCode == 404 ? "The file isn’t there any more: please report this with Help › Report a Problem." : "Check your connection and retry."
+            throw PortnautError("Couldn’t download \(url.lastPathComponent): the server answered \(response.statusCode). \(hint)")
+        }
+        guard response.url?.scheme == "https" else {
+            throw PortnautError("Couldn’t download \(url.lastPathComponent): the server sent it over an unencrypted connection, so Portnaut didn’t use it.")
         }
         let fm = FileManager.default
         if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
@@ -722,6 +731,19 @@ public final class WineService: @unchecked Sendable {
             throw error
         }
         if let start { recordSetupRound(recordPerformance(of: game, in: bottle, since: start), of: game, in: bottle) }
+    }
+
+    /// Adds a message Portnaut showed to setup.log: "[time] Portnaut showed: …".
+    public func logShown(_ text: String, date: Date = Date()) {
+        try? FileManager.default.createDirectory(at: paths.logs, withIntermediateDirectories: true)
+        let line = "\n[\(ISO8601DateFormatter().string(from: date))] Portnaut showed: \(text)\n"
+        if let handle = try? FileHandle(forWritingTo: paths.setupLog) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: Data(line.utf8))
+        } else {
+            try? Data(line.utf8).write(to: paths.setupLog)
+        }
     }
 
     public func logSize() -> UInt64 { ((try? FileManager.default.attributesOfItem(atPath: paths.sessionLog.path))?[.size] as? NSNumber)?.uint64Value ?? 0 }

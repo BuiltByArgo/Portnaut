@@ -60,7 +60,16 @@ final class AppModel: ObservableObject {
     @Published var busy = false
     @Published var progress = 0.0
     @Published var message = "A few steps to your first game."
-    @Published var error: String?
+    /// Every message here also goes into setup.log and the report, since some (Prepare's Rosetta and
+    /// download errors) come before any log line, and a report would otherwise not say what went wrong.
+    @Published var error: String? { didSet { if let error, error != oldValue { noteShown(error) } } }
+    /// Messages Portnaut showed since it opened, newest last (at most 20), for reports.
+    var shownMessages: [(date: Date, text: String)] = []
+    private func noteShown(_ text: String) {
+        shownMessages.append((Date(), text))
+        if shownMessages.count > 20 { shownMessages.removeFirst(shownMessages.count - 20) }
+        service.logShown(text)
+    }
     /// The Settings window's choices (settings.json in the data folder).
     @Published var settings = PortnautSettings()
     /// Cover art per library entry and kind, "<entry id>#hero" or "#card".

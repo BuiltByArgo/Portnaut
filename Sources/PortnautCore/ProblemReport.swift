@@ -11,6 +11,8 @@ public struct SessionOutcome: Equatable, Sendable {
     /// The programs Wine's debugger names as crashed ("(D) C:\Games\game.exe"), by file name.
     /// Empty when the bottle has no crash details yet (set up by an older Portnaut).
     public var crashedPrograms: [String] = []
+    /// From the program's start to the session's last timestamped line, when the slice has both.
+    public var sessionSeconds: TimeInterval?
     public var crashed: Bool { crashLine != nil }
 
     /// Whether to offer a report. In a program's own session any crash counts, a game's helper or
@@ -19,9 +21,13 @@ public struct SessionOutcome: Equatable, Sendable {
     /// such as its web view, and the first process's exit code says nothing (Steam restarts itself
     /// with code 42). An error exit counts only within half a minute: a program the person closes
     /// after a while exits however it likes.
+    /// A crash Wine's debugger doesn't name (a program that ends itself with a fast fail, such as
+    /// Ubisoft Connect's c0000409) counts in a launcher's session only when the whole session ended
+    /// within a minute: then the launcher itself went down, not a helper.
     public func isProblem(expected: [String], launcherSession: Bool) -> Bool {
         if crashed {
             guard launcherSession else { return true }
+            if crashedPrograms.isEmpty { return (sessionSeconds ?? .infinity) < 60 }
             return crashedPrograms.contains { crashed in expected.contains { $0.caseInsensitiveCompare(crashed) == .orderedSame } }
         }
         guard !launcherSession, let exitCode, exitCode != 0 else { return false }
@@ -52,17 +58,29 @@ public enum ProblemReport {
         let lines = slice.split(separator: "\n", omittingEmptySubsequences: false)
         guard let start = lines.firstIndex(where: { command(in: $0) != nil }), let program = command(in: lines[start]) else { return nil }
         var outcome = SessionOutcome(program: program)
+        let started = timestamp(of: lines[start])
+        var last: Date?
         for line in lines[(start + 1)...] {
-            if outcome.crashLine == nil, let range = line.range(of: "wine: Unhandled ") {
+            if outcome.crashLine == nil, let range = line.range(of: "wine: Unhandled ") ?? line.range(of: "err:seh:NtRaiseException Unhandled ") {
+                // "wine: Unhandled page fault …, starting debugger..." or, for a program that ends itself
+                // without Wine's debugger, "err:seh:NtRaiseException Unhandled exception code c0000409 …".
                 outcome.crashLine = String(line[range.upperBound...]).replacingOccurrences(of: ", starting debugger...", with: "")
             }
+            if let time = timestamp(of: line) { last = time }
             if outcome.exitCode == nil, let exit = exit(in: line) {
                 outcome.exitCode = exit.code
                 outcome.seconds = exit.seconds
             }
             if let crashed = debuggee(in: line), !outcome.crashedPrograms.contains(crashed) { outcome.crashedPrograms.append(crashed) }
         }
+        if let started, let last { outcome.sessionSeconds = last.timeIntervalSince(started) }
         return outcome
+    }
+
+    /// The time ProcessRunner put at the start of its lines: "[2026-12-08T22:10:49Z] …".
+    static func timestamp(of line: Substring) -> Date? {
+        guard line.hasPrefix("["), let close = line.firstIndex(of: "]") else { return nil }
+        return ISO8601DateFormatter().date(from: String(line[line.index(after: line.startIndex)..<close]))
     }
 
     /// The crashed program in a line of Wine's debugger's thread list: "000000d4 (D) C:\crashme.exe".
@@ -175,6 +193,9 @@ public enum ProblemReport {
             replace("(?i)\\b\(NSRegularExpression.escapedPattern(for: name))\\b", "[name]")
         }
         replace("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[email]")
+        // Account ids written as ids: Ubisoft Connect logs "User: 8d0c2c2b-…" and "/v1/profiles/8d0c2c2b-…".
+        // Other ids (a game's space id) stay: they say which game it was.
+        replace("(?i)((?:(?<![a-z])user|userid|user_id|profileid|profile_id|/profiles/)[\"']?\\s*[=:]?\\s*[\"']?)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "$1[removed]")
         replace("(?i)\\b(bearer|basic)\\s+[A-Za-z0-9._~+/=-]+", "$1 [removed]")
         // A whole key followed by = or : ("access_token=…", "DisplayName: …"), not a name that merely
         // ends in one, such as Epic's "AcquireDedicatedRefreshToken: Requesting …".

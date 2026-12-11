@@ -87,6 +87,62 @@ struct ProblemReportTests {
         #expect(ProblemReport.outcome(of: child)!.isProblem(expected: ["Launcher.exe"], launcherSession: false))
     }
 
+    /// From a real report (December 2026): Ubisoft Connect ended itself with a fast fail about 25 seconds
+    /// after starting, with or without the game, and Wine's debugger never started.
+    @Test func testFastFailCrashesAreNoticed() {
+        let game = """
+        [2026-12-08T22:10:49Z] wine C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\games\\Tom Clancy's The Division\\TheDivision.exe
+        msync: up and running.
+
+        [2026-12-08T22:10:54Z] exited with code 0 after 4 seconds
+
+        [2026-12-08T22:10:54Z] wineserver -w
+        0120:err:kerberos:kerberos_LsaApInitializePackage no Kerberos support, expect problems
+        012c:err:seh:NtRaiseException Unhandled exception code c0000409 flags 1 addr 0x1302623
+
+        [2026-12-08T22:11:18Z] exited with code 0 after 24 seconds
+        """
+        let outcome = ProblemReport.outcome(of: game)!
+        #expect(outcome.program == "TheDivision.exe")
+        #expect(outcome.crashLine == "exception code c0000409 flags 1 addr 0x1302623")
+        #expect(outcome.crashedPrograms.isEmpty)
+        #expect(outcome.sessionSeconds == 29)
+        // The game started directly: any crash in its session counts.
+        #expect(outcome.isProblem(expected: ["TheDivision.exe"], launcherSession: false))
+        // Ubisoft Connect opened on its own, the whole session over in half a minute: the launcher went down.
+        let launcher = game.replacingOccurrences(of: "games\\Tom Clancy's The Division\\TheDivision.exe", with: "UbisoftConnect.exe --in-process-gpu")
+        #expect(ProblemReport.outcome(of: launcher)!.isProblem(expected: ["UbisoftConnect.exe"], launcherSession: true))
+        // A fast fail somewhere in a launcher session that ran for two hours: likely a helper, not reported.
+        let long = launcher.replacingOccurrences(of: "[2026-12-08T22:11:18Z] exited", with: "[2026-12-09T00:11:18Z] exited")
+        #expect(!ProblemReport.outcome(of: long)!.isProblem(expected: ["UbisoftConnect.exe"], launcherSession: true))
+    }
+
+    @Test func testRedactsUbisoftAccountIdsButNotGameIds() {
+        let text = """
+        AccountStartupUser.cpp (238)                     User: 8d0c2c2b-b68d-49fd-a40d-5a1b2c3d4e5f
+        GET https://public-ubiservices.ubi.com/v1/profiles/8d0c2c2b-b68d-49fd-a40d-5a1b2c3d4e5f/stats
+        Game wasn't found in cache (space ID: 0d2ae42d-4c27-4cb7-af6c-2099062302bb)
+        """
+        let redacted = ProblemReport.redact(text, home: "", userName: "sam")
+        #expect(!redacted.contains("8d0c2c2b"))
+        #expect(redacted.contains("User: [removed]"))
+        #expect(redacted.contains("/v1/profiles/[removed]/stats"))
+        #expect(redacted.contains("space ID: 0d2ae42d-4c27-4cb7-af6c-2099062302bb"))
+    }
+
+    /// A failure before Prepare writes anything (Rosetta missing, a failed download) still reaches the
+    /// report: the message Portnaut showed goes into setup.log, in a data folder that may not exist yet.
+    @Test func testShownMessagesGoIntoSetupLog() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("portnaut-shown-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let service = WineService(paths: PortnautPaths(root: root), metalShim: nil)
+        let date = ISO8601DateFormatter().date(from: "2026-12-11T11:54:00Z")!
+        service.logShown(WineService.rosettaMissing, date: date)
+        service.logShown("The download server returned an error. Check your connection and retry.", date: date)
+        let log = try String(contentsOf: service.paths.setupLog, encoding: .utf8)
+        #expect(log == "\n[2026-12-11T11:54:00Z] Portnaut showed: \(WineService.rosettaMissing)\n\n[2026-12-11T11:54:00Z] Portnaut showed: The download server returned an error. Check your connection and retry.\n")
+    }
+
     @Test func testLongRunningTimesAreInMinutes() {
         var outcome = SessionOutcome(program: "game.exe")
         outcome.crashLine = "page fault"
@@ -237,9 +293,20 @@ struct ProblemReportTests {
         #expect("011c:err:dmloader:get_system_default_gm_path Unable to find system path, default collection will not be available".contains(WindowsComponent.missingGeneralMIDILine))
     }
 
+    /// Sikarugir's v1.0 release dropped Template 1.0.11 in December 2026, and every first Prepare got a 404.
+    @Test func testBuiltInDownloadsAvoidSikarugirsChangingRelease() {
+        let support = DownloadArtifact.support
+        #expect(support.url.absoluteString == "https://github.com/gauthierpiarrette/highball-engine/releases/download/inputs-sikarugir-v1.0/Template-1.0.11.tar.xz")
+        #expect(support.sha256 == "9fa15479e7ff6abd99c1d07be285fb95f41fc6991586502427152b1f7d6ccb8a")
+        for part in RuntimeSet.builtIn.components {
+            #expect(!part.url.absoluteString.contains("Sikarugir-App/Template/releases/download"))
+        }
+    }
+
     @Test func testEpicLogIsIncluded() {
-        #expect(Launcher.epic.diagnosticLog == "users/*/AppData/Local/EpicGamesLauncher/Saved/Logs/EpicGamesLauncher.log")
-        #expect(Launcher.steam.diagnosticLog == nil)
+        #expect(Launcher.epic.diagnosticLogs == ["users/*/AppData/Local/EpicGamesLauncher/Saved/Logs/EpicGamesLauncher.log"])
+        #expect(Launcher.ubisoft.diagnosticLogs.first == "Program Files (x86)/Ubisoft/Ubisoft Game Launcher/logs/launcher_log.txt")
+        #expect(Launcher.steam.diagnosticLogs.isEmpty)
     }
 
     @Test func testMacDetails() {

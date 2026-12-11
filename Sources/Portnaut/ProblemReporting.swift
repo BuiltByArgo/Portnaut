@@ -76,13 +76,16 @@ extension AppModel {
         let paths = service.paths
         let mac = MacDetails.current()
         var summary = "Portnaut \(Publisher.version)\nmacOS: \(ProcessInfo.processInfo.operatingSystemVersionString)\nMac: \(mac.summary)\n"
-        summary += "Free space: \(freeSpace)\nRuntime: \(installedRuntime?.summary ?? "not prepared")\nRuntime ready: \(runtimeReady)\n"
+        summary += "Free space: \(freeSpace)\nRosetta: \(WineService.rosettaInstalled ? "installed" : "NOT installed")\n"
+        summary += "Runtime: \(installedRuntime?.summary ?? "not prepared")\nRuntime ready: \(runtimeReady)\n"
         if let notice {
             summary += "\nProblem: \(notice.outcome.explanation(name: notice.name))"
             if let crash = notice.outcome.crashLine { summary += "\nWine: Unhandled \(crash)" }
             summary += "\nProgram: \(notice.outcome.program), bottle \(notice.bottleID), \(notice.date.formatted(date: .abbreviated, time: .standard))\n"
         }
         var parts: [ProblemReport.Part] = []
+        // What the person saw, newest last: the message behind a report sent from an error alert.
+        parts.append(.init("Messages Portnaut showed since it opened", shownMessages.map { "[\($0.date.formatted(date: .abbreviated, time: .standard))] \($0.text)" }.joined(separator: "\n")))
         parts.append(.init("Bottles", library.bottles.map(bottleDescription).joined(separator: "\n\n")))
         if let notice { parts.append(.init("The session that went wrong", ProblemReport.capped(notice.lines, maxBytes: 300_000))) }
         for log in [paths.sessionLog, paths.setupLog] {
@@ -91,9 +94,11 @@ extension AppModel {
         }
         // Launchers' own logs, which say what they tried when they show an error of their own.
         for bottle in library.bottles {
-            guard let launcher = bottle.launcher, let relative = launcher.diagnosticLog,
-                  let url = paths.bottle(bottle).url(for: relative), let content = try? String(contentsOf: url, encoding: .utf8) else { continue }
-            parts.append(.init("\(launcher.title) log in \(bottle.name)", ProblemReport.capped(content, maxBytes: 150_000)))
+            guard let launcher = bottle.launcher else { continue }
+            for relative in launcher.diagnosticLogs {
+                guard let url = paths.bottle(bottle).url(for: relative), let content = try? String(contentsOf: url, encoding: .utf8) else { continue }
+                parts.append(.init("\(launcher.title) \(url.lastPathComponent) in \(bottle.name)", ProblemReport.capped(content, maxBytes: 150_000)))
+            }
         }
         let host = ProcessInfo.processInfo.hostName.split(separator: ".").first.map(String.init) ?? ""
         return ProblemReport.redact(ProblemReport.text(summary: summary, parts: parts), home: NSHomeDirectory(), userName: NSUserName(),
