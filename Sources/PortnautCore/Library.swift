@@ -297,6 +297,12 @@ public struct Game: Codable, Equatable, Sendable, Identifiable {
     /// Starts the game through the bottle's launcher with these arguments, as Steam's -applaunch;
     /// nil starts the executable itself. The executable is still what Portnaut analyses.
     public var launcherArguments: [String]?
+    /// Starts the executable itself, beside the launcher, even though the game came from one. Some
+    /// Unreal Engine games refuse to start through Steam under Wine with a message about Visual C++:
+    /// that check is in the program Steam starts, not in the game.
+    public var startsDirectly = false
+    /// Whether Portnaut hands the game to its launcher to start.
+    public var startsThroughLauncher: Bool { launcherArguments != nil && !startsDirectly }
     /// Added to the bottle's environment when Portnaut starts the game itself. A game a launcher
     /// starts inherits the launcher's environment instead.
     public var environment: [String: String] = [:]
@@ -322,7 +328,7 @@ public struct Game: Codable, Equatable, Sendable, Identifiable {
     public var programName: String { (executable as NSString).lastPathComponent }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, executable, arguments, launcherArguments, environment, dllOverrides, windowsVersion, performance, addedAt, lastPlayedAt
+        case id, name, executable, arguments, launcherArguments, startsDirectly, environment, dllOverrides, windowsVersion, performance, addedAt, lastPlayedAt
         case setupTrial, bestSetup
     }
     public init(from decoder: Decoder) throws {
@@ -332,6 +338,7 @@ public struct Game: Codable, Equatable, Sendable, Identifiable {
         executable = try c.decode(String.self, forKey: .executable)
         arguments = try c.value(.arguments, default: [])
         launcherArguments = try c.decodeIfPresent([String].self, forKey: .launcherArguments)
+        startsDirectly = try c.value(.startsDirectly, default: false)
         environment = try c.value(.environment, default: [:])
         dllOverrides = try c.value(.dllOverrides, default: [:])
         windowsVersion = try c.decodeIfPresent(WindowsVersion.self, forKey: .windowsVersion)

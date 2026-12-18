@@ -82,6 +82,10 @@ final class AppModel: ObservableObject {
     @Published var lastProblem: ProblemNotice?
     /// Report a Problem from a menu or the Diagnostics page: says what the report holds first.
     @Published var confirmingReport = false
+    /// What the person typed in Report a Problem about what they were doing; written into the report.
+    @Published var reportNote = ""
+    /// The game the person last pressed Play on since Portnaut opened, and how it started, for reports.
+    var lastStarted: String?
     /// A report just saved: the alert says where it is and where to send it.
     @Published var savedReport: SavedReport?
     /// Set when this launch is the first of a newer version: Portnaut says it was updated.
@@ -467,9 +471,22 @@ final class AppModel: ObservableObject {
             error = "Close \(entry.bottle.launcher?.title ?? entry.bottle.name) first, or stop its session. A round starts the session itself, so Portnaut can switch the renderer and record it."
             return
         }
+        lastStarted = "\(entry.game.name) in \(entry.bottle.name), " + (entry.game.startsThroughLauncher
+            ? "through \(entry.bottle.launcher?.title ?? "its launcher")" + (entry.game.steamAppID.map { " (Steam app \($0))" } ?? "")
+            : "directly (C:\\\(entry.game.executable.replacingOccurrences(of: "/", with: "\\")))")
+            + ", \(Date().formatted(date: .abbreviated, time: .standard))"
         // A game the launcher starts can be handed to the launcher already open.
-        if sessionActive(entry.bottle), entry.game.launcherArguments != nil, let launcher = entry.bottle.launcher {
+        if sessionActive(entry.bottle), entry.game.startsThroughLauncher, let launcher = entry.bottle.launcher {
             message = "Asked \(launcher.title) to start \(entry.game.name)."
+            Task {
+                do { try await service.launchGame(entry.game, in: entry.bottle, waitForSession: false) } catch { self.error = error.localizedDescription }
+                refresh()
+            }
+            return
+        }
+        // A launcher's game set to start directly runs beside the launcher already open, which it may need.
+        if sessionActive(entry.bottle), entry.game.startsDirectly, entry.game.launcherArguments != nil {
+            message = "Started \(entry.game.name) beside \(entry.bottle.launcher?.title ?? "the launcher")."
             Task {
                 do { try await service.launchGame(entry.game, in: entry.bottle, waitForSession: false) } catch { self.error = error.localizedDescription }
                 refresh()

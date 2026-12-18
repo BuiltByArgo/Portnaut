@@ -10,14 +10,14 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.15.0" src="https://img.shields.io/badge/version-0.15.0-FF8A3D">
+  <img alt="Version 0.15.1" src="https://img.shields.io/badge/version-0.15.1-FF8A3D">
   <img alt="macOS 14.6 or later" src="https://img.shields.io/badge/macOS-14.6%2B-141B3A">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple%20silicon-M1%20or%20later-141B3A">
   <img alt="Free, MIT licence" src="https://img.shields.io/badge/licence-MIT-141B3A">
 </p>
 
 <p align="center">
-  <a href="https://github.com/BuiltByArgo/Portnaut/releases/latest"><img alt="Download Portnaut 0.15.0" src="https://img.shields.io/badge/Download%20Portnaut-0.15.0-FF8A3D?style=for-the-badge"></a>
+  <a href="https://github.com/BuiltByArgo/Portnaut/releases/latest"><img alt="Download Portnaut 0.15.1" src="https://img.shields.io/badge/Download%20Portnaut-0.15.1-FF8A3D?style=for-the-badge"></a>
   <a href="https://ko-fi.com/A2H229BWWV"><img alt="Support Portnaut on Ko-fi" src="https://img.shields.io/badge/Support%20Portnaut-Ko--fi-72A4F2?style=for-the-badge&logo=kofi&logoColor=white"></a>
   <a href="https://portnaut.com"><img alt="Portnaut's website" src="https://img.shields.io/badge/Website-portnaut.com-141B3A?style=for-the-badge"></a>
 </p>
@@ -72,7 +72,7 @@ leave. Portnaut comes back to the front when the game closes.
 ### Settings for each game
 
 Per game: launch arguments, the Windows version the game sees, DLL overrides for mods, and
-environment variables.
+environment variables. A Steam game that won't start through Steam can start on its own instead.
 
 <p align="center">
   <img src="docs/screenshots/game-settings.png" width="880" alt="A game's settings: name, launch arguments, Windows version, DLL overrides and environment variables">
@@ -110,7 +110,7 @@ update from inside the app too, with a snapshot first and a way back.
 - **Settings** (⌘,): the Windows version new bottles start with, performance recording for every bottle, and cover art.
 - **Cover art** for Steam games in the library and Couch Mode, from the copies Steam keeps on your Mac.
 - **Voice chat:** games can use your microphone once you allow Portnaut in macOS's question.
-- **Report a Problem:** when a game crashes Portnaut says so, keeps Wine's crash details in the log, and saves a report for you to email, with your name, email addresses and passwords left out.
+- **Report a Problem:** when a game crashes Portnaut says so, keeps Wine's crash details in the log, asks what you were doing, and saves a report for you to email, with your name, email addresses and passwords left out.
 - **Experimental:** MetalFX upscaling, and DLSS through MetalFX for games that offer DLSS.
 
 Tested most with Assassin's Creed III Remastered through Ubisoft Connect: missions play at about
@@ -225,7 +225,7 @@ to `release-assets/`; `bash scripts/make-appcast.sh` signs it with the update ke
 
 Email **[builtbyargo@proton.me](mailto:builtbyargo@proton.me)**, or in Portnaut choose
 **Help › Email Built by Argo Support…**. For a problem, choose **Help › Report a Problem…**: Portnaut
-saves a report to your Downloads folder for you to attach, and you can say what you were doing.
+asks what you were doing and saves a report to your Downloads folder for you to attach.
 
 ## Licence
 

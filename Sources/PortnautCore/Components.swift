@@ -104,6 +104,12 @@ public enum WindowsComponent: String, CaseIterable, Sendable, Identifiable {
     /// Installers' success codes: done, done but a restart is due, or a newer version is already there.
     static let acceptedExitCodes: Set<Int32> = [0, 1638, 1641, 3010]
 
+    /// Whether an installer finished well. A Mac process keeps only the lowest 8 bits of its exit
+    /// code, so Wine hands back 1638 as 102, 1641 as 105 and 3010 as 194.
+    static func isAcceptedExitCode(_ status: Int32) -> Bool {
+        acceptedExitCodes.contains(status) || acceptedExitCodes.contains { $0 & 0xFF == status }
+    }
+
     /// Packages in the DirectX redistributable that `d3dx` copies, by name: the x64 ones go to
     /// system32, the x86 ones to syswow64.
     static func isD3DXPackage(_ name: String) -> Bool {

@@ -171,8 +171,10 @@ public enum ProblemReport {
 
     /// Removes what could identify the person: the home folder, their user name in Windows paths
     /// (Wine names the bottle's user folder after the Mac's), their full name, the Mac's name,
-    /// email addresses, and the values of passwords, tokens and account ids.
-    public static func redact(_ text: String, home: String, userName: String, fullName: String = "", hostName: String = "") -> String {
+    /// email addresses, and the values of passwords, tokens and account ids. `secrets` false leaves
+    /// out the last part, for text Portnaut writes itself: a game called "Scratch the Ticket" would
+    /// otherwise lose the word after "Ticket:" in the bottle listing.
+    public static func redact(_ text: String, home: String, userName: String, fullName: String = "", hostName: String = "", secrets: Bool = true) -> String {
         var result = text
         if !home.isEmpty { result = result.replacingOccurrences(of: home, with: "~") }
         func replace(_ pattern: String, _ template: String) {
@@ -193,6 +195,7 @@ public enum ProblemReport {
             replace("(?i)\\b\(NSRegularExpression.escapedPattern(for: name))\\b", "[name]")
         }
         replace("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[email]")
+        guard secrets else { return result }
         // Account ids written as ids: Ubisoft Connect logs "User: 8d0c2c2b-…" and "/v1/profiles/8d0c2c2b-…".
         // Other ids (a game's space id) stay: they say which game it was.
         replace("(?i)((?:(?<![a-z])user|userid|user_id|profileid|profile_id|/profiles/)[\"']?\\s*[=:]?\\s*[\"']?)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "$1[removed]")
@@ -208,14 +211,20 @@ public enum ProblemReport {
     public struct Part: Sendable {
         public var title: String
         public var content: String
-        public init(_ title: String, _ content: String) { self.title = title; self.content = content }
+        /// Written by Portnaut, not by Windows programs: no passwords or tokens to look for.
+        public var fromPortnaut: Bool
+        public init(_ title: String, _ content: String, fromPortnaut: Bool = false) {
+            self.title = title; self.content = content; self.fromPortnaut = fromPortnaut
+        }
     }
 
     /// The report's text: a short summary first, then each part under its own heading.
-    public static func text(summary: String, parts: [Part]) -> String {
-        var text = summary.trimmingCharacters(in: .newlines) + "\n"
+    /// `redact`, when given, runs over the summary and each part; its Bool says whether to look for secrets.
+    public static func text(summary: String, parts: [Part], redact: ((String, Bool) -> String)? = nil) -> String {
+        let clean = redact ?? { text, _ in text }
+        var text = clean(summary.trimmingCharacters(in: .newlines), false) + "\n"
         for part in parts where !part.content.isEmpty {
-            text += "\n\n===== \(part.title) =====\n\n" + part.content.trimmingCharacters(in: .newlines) + "\n"
+            text += "\n\n===== \(clean(part.title, false)) =====\n\n" + clean(part.content.trimmingCharacters(in: .newlines), !part.fromPortnaut) + "\n"
         }
         return text
     }
@@ -232,7 +241,8 @@ public enum ProblemReport {
     public static func mailSubject(version: String, program: String?) -> String {
         "Portnaut \(version) problem" + (program.map { ": \($0)" } ?? "")
     }
-    public static func mailBody(fileName: String, attached: Bool) -> String {
+    public static func mailBody(fileName: String, attached: Bool, note: String = "") -> String {
+        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let file = attached
             ? "The report is attached: \(fileName)."
             : "Please attach the report from your Downloads folder before you send this: \(fileName). Finder shows it selected."
@@ -240,7 +250,7 @@ public enum ProblemReport {
         Hi,
 
         What I was doing when it went wrong:
-
+        \(note)
 
         What I expected to happen:
 

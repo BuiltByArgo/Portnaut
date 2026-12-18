@@ -293,6 +293,41 @@ struct ProblemReportTests {
         #expect("011c:err:dmloader:get_system_default_gm_path Unable to find system path, default collection will not be available".contains(WindowsComponent.missingGeneralMIDILine))
     }
 
+    /// A Steam bottle already had a newer Visual C++ runtime: its installer said 1638, Wine passed on 102,
+    /// and Portnaut called the install a failure (December 2026).
+    @Test func installerSuccessCodesSurviveWine() {
+        for code: Int32 in [0, 1638, 1641, 3010, 102, 105, 194] {
+            #expect(WindowsComponent.isAcceptedExitCode(code), "\(code)")
+        }
+        for code: Int32 in [1, 2, 5, 1603, 67, 101, 255] {
+            #expect(!WindowsComponent.isAcceptedExitCode(code), "\(code)")
+        }
+    }
+
+    /// A Steam game called "Scratch the Ticket" lost "Program" from its path in the bottle listing,
+    /// taken for a ticket's value (December 2026). Portnaut's own text is not searched for secrets.
+    @Test func portnautsOwnTextKeepsWordsAfterKeyNames() {
+        let listing = "  Scratch the Ticket: Program Files (x86)/Steam/steamapps/common/Scratch Ticket/LotteryTicket.exe"
+        #expect(ProblemReport.redact(listing, home: "", userName: "sam", secrets: false) == listing)
+        #expect(ProblemReport.redact(listing, home: "", userName: "sam").contains("[removed]"))
+        // Names and emails still go.
+        #expect(ProblemReport.redact("Alex Doe, alex@example.com", home: "", userName: "sam", fullName: "Alex Doe", secrets: false) == "[name], [email]")
+        let report = ProblemReport.text(summary: "Portnaut 0.15.1", parts: [
+            .init("Bottles", listing, fromPortnaut: true),
+            .init("session.log", "steam: ticket=abc123", fromPortnaut: false),
+        ]) { text, secrets in ProblemReport.redact(text, home: "", userName: "sam", secrets: secrets) }
+        #expect(report.contains("Ticket: Program Files"))
+        #expect(report.contains("ticket=[removed]") && !report.contains("abc123"))
+    }
+
+    /// Two reports in a row came with the email's questions left empty; what the person types in
+    /// Portnaut goes into the email too.
+    @Test func theNoteGoesIntoTheEmail() {
+        let body = ProblemReport.mailBody(fileName: "r.txt", attached: true, note: "  Started Scratch the Ticket, it asked for Visual C++\n")
+        #expect(body.contains("What I was doing when it went wrong:\nStarted Scratch the Ticket, it asked for Visual C++\n\nWhat I expected"))
+        #expect(ProblemReport.mailBody(fileName: "r.txt", attached: true).contains("What I was doing when it went wrong:\n\n\nWhat I expected"))
+    }
+
     /// Sikarugir's v1.0 release dropped Template 1.0.11 in December 2026, and every first Prepare got a 404.
     @Test func testBuiltInDownloadsAvoidSikarugirsChangingRelease() {
         let support = DownloadArtifact.support

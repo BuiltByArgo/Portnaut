@@ -680,7 +680,7 @@ public final class WineService: @unchecked Sendable {
     /// otherwise the game's own executable.
     public func launchCommand(for game: Game, in bottle: Bottle) throws -> (executable: URL, arguments: [String]) {
         let bottlePaths = paths.bottle(bottle)
-        if let viaLauncher = game.launcherArguments {
+        if game.startsThroughLauncher, let viaLauncher = game.launcherArguments {
             guard let launcher = bottle.launcher, let executable = bottlePaths.url(for: launcher.executable) else {
                 throw PortnautError("\(game.name) starts through \(bottle.launcher?.title ?? "its launcher"), which is not installed in \(bottle.name).")
             }
@@ -714,6 +714,10 @@ public final class WineService: @unchecked Sendable {
             // A bottle without save folders yet has nothing to back up.
             if bottle.autoBackupSaves { _ = try? await backUpSaves(of: bottle, automatic: true) }
         }
+        // A Steam game started directly says which game it is, so Steam's API accepts it without restarting it through Steam.
+        if game.startsDirectly, let app = game.steamAppID {
+            for key in ["SteamAppId", "SteamGameId"] where game.environment[key] == nil { game.environment[key] = String(app) }
+        }
         let command = try launchCommand(for: game, in: bottle)
         var updated = try self.bottle(bottle.id)
         if let index = updated.games.firstIndex(where: { $0.id == game.id }) { updated.games[index].lastPlayedAt = Date() }
@@ -721,7 +725,7 @@ public final class WineService: @unchecked Sendable {
         // Where this session's lines start in session.log; a game handed to a running launcher has no end Portnaut sees.
         let start = waitForSession && bottle.options.recordPerformance ? logSize() : nil
         do {
-            if game.launcherArguments != nil {
+            if game.startsThroughLauncher {
                 try await run(command.executable, in: bottle, arguments: command.arguments, waitForSession: waitForSession)
             } else {
                 try await launch(command.executable, in: bottle, arguments: command.arguments, game: game, waitForSession: waitForSession)
@@ -886,7 +890,7 @@ public final class WineService: @unchecked Sendable {
                 try? fm.removeItem(at: copy)
                 try fm.copyItem(at: file, to: copy)
                 let status = try await run(copy, in: bottle, arguments: item.arguments, waitForSession: false)
-                guard WindowsComponent.acceptedExitCodes.contains(status) else {
+                guard WindowsComponent.isAcceptedExitCode(status) else {
                     throw PortnautError("\(item.fileName) exited with code \(status). Open Diagnostics to inspect session.log, then retry.")
                 }
             }

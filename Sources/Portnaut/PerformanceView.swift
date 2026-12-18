@@ -227,7 +227,7 @@ struct BestSetupCard: View {
                     Button { model.stop(entry.bottle) } label: { Label("Stop Session", systemImage: "stop.fill").frame(height: 30) }
                         .buttonStyle(PortnautButtonStyle(primary: false))
                 } else if running {
-                    Text("Round \(trial.round) of \(trial.renderers.count) is running on \(next.title). Play for at least a minute, two is better: the same kind of play each round, such as a ride or a fight you know. Then save and quit the game\(entry.game.launcherArguments != nil ? " and \(entry.bottle.launcher?.title ?? "its launcher")" : ""), or end the round here.")
+                    Text("Round \(trial.round) of \(trial.renderers.count) is running on \(next.title). Play for at least a minute, two is better: the same kind of play each round, such as a ride or a fight you know. Then save and quit the game\(entry.game.startsThroughLauncher ? " and \(entry.bottle.launcher?.title ?? "its launcher")" : ""), or end the round here.")
                         .font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {
                         Button { model.stop(entry.bottle) } label: { Label("End Round", systemImage: "stop.fill").frame(height: 30) }

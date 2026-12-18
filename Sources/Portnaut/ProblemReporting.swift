@@ -7,6 +7,8 @@ struct SavedReport: Identifiable, Equatable {
     let id = UUID()
     var file: URL
     var subject: String
+    /// What the person typed about what they were doing, repeated in the email.
+    var note = ""
 }
 
 /// What a session was started for, which decides what counts as a problem in it.
@@ -50,7 +52,7 @@ extension AppModel {
         case .launcher: launcherSession = true
         case .game(let game):
             expected.append(game.programName)
-            launcherSession = game.launcherArguments != nil
+            launcherSession = game.startsThroughLauncher
         }
         guard outcome.isProblem(expected: expected, launcherSession: launcherSession) else { return nil }
         let current = library.bottle(bottle.id) ?? bottle
@@ -71,22 +73,26 @@ extension AppModel {
     // MARK: - Writing the report
 
     /// The whole report: the Mac, Portnaut and every bottle, the problem's own session when there
-    /// is one, then the logs, with personal details removed.
-    func reportText(for notice: ProblemNotice?) -> String {
+    /// is one, then the logs, with personal details removed. `note` is what the person typed about
+    /// what they were doing.
+    func reportText(for notice: ProblemNotice?, note: String = "") -> String {
         let paths = service.paths
         let mac = MacDetails.current()
         var summary = "Portnaut \(Publisher.version)\nmacOS: \(ProcessInfo.processInfo.operatingSystemVersionString)\nMac: \(mac.summary)\n"
         summary += "Free space: \(freeSpace)\nRosetta: \(WineService.rosettaInstalled ? "installed" : "NOT installed")\n"
         summary += "Runtime: \(installedRuntime?.summary ?? "not prepared")\nRuntime ready: \(runtimeReady)\n"
+        if let lastStarted { summary += "Last game started: \(lastStarted)\n" }
         if let notice {
             summary += "\nProblem: \(notice.outcome.explanation(name: notice.name))"
             if let crash = notice.outcome.crashLine { summary += "\nWine: Unhandled \(crash)" }
             summary += "\nProgram: \(notice.outcome.program), bottle \(notice.bottleID), \(notice.date.formatted(date: .abbreviated, time: .standard))\n"
         }
         var parts: [ProblemReport.Part] = []
+        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !note.isEmpty { parts.append(.init("What I was doing", note, fromPortnaut: true)) }
         // What the person saw, newest last: the message behind a report sent from an error alert.
-        parts.append(.init("Messages Portnaut showed since it opened", shownMessages.map { "[\($0.date.formatted(date: .abbreviated, time: .standard))] \($0.text)" }.joined(separator: "\n")))
-        parts.append(.init("Bottles", library.bottles.map(bottleDescription).joined(separator: "\n\n")))
+        parts.append(.init("Messages Portnaut showed since it opened", shownMessages.map { "[\($0.date.formatted(date: .abbreviated, time: .standard))] \($0.text)" }.joined(separator: "\n"), fromPortnaut: true))
+        parts.append(.init("Bottles", library.bottles.map(bottleDescription).joined(separator: "\n\n"), fromPortnaut: true))
         if let notice { parts.append(.init("The session that went wrong", ProblemReport.capped(notice.lines, maxBytes: 300_000))) }
         for log in [paths.sessionLog, paths.setupLog] {
             guard let content = try? String(contentsOf: log, encoding: .utf8) else { continue }
@@ -101,8 +107,9 @@ extension AppModel {
             }
         }
         let host = ProcessInfo.processInfo.hostName.split(separator: ".").first.map(String.init) ?? ""
-        return ProblemReport.redact(ProblemReport.text(summary: summary, parts: parts), home: NSHomeDirectory(), userName: NSUserName(),
-                                    fullName: NSFullUserName(), hostName: host)
+        return ProblemReport.text(summary: summary, parts: parts) { text, secrets in
+            ProblemReport.redact(text, home: NSHomeDirectory(), userName: NSUserName(), fullName: NSFullUserName(), hostName: host, secrets: secrets)
+        }
     }
 
     private func bottleDescription(_ bottle: Bottle) -> String {
@@ -116,6 +123,8 @@ extension AppModel {
             if let version = game.windowsVersion { settings.append(version.title) }
             if !game.dllOverrides.isEmpty { settings.append("DLLs " + game.dllOverrides.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value.rawValue)" }.joined(separator: ",")) }
             if !game.environment.isEmpty { settings.append("environment " + game.environment.keys.sorted().joined(separator: ",")) }
+            if game.startsThroughLauncher { settings.append("through \(bottle.launcher?.title ?? "launcher")") }
+            else if game.startsDirectly { settings.append("starts directly, not through \(bottle.launcher?.title ?? "launcher")") }
             lines.append("  \(game.name): \(game.executable)" + (settings.isEmpty ? "" : " (\(settings.joined(separator: "; ")))"))
         }
         return lines.joined(separator: "\n")
@@ -125,7 +134,7 @@ extension AppModel {
 
     /// Saves the report to Downloads, shows it in Finder, and says where it is and where to send it
     /// (savedReport), with a button that opens an email. Nothing is sent until the person sends it.
-    func sendProblemReport(for notice: ProblemNotice?) {
+    func sendProblemReport(for notice: ProblemNotice?, note: String = "") {
         // Launch argument for checking reports without opening Finder or mail: -PortnautReportFolder <folder>
         let testFolder = UserDefaults.standard.string(forKey: "PortnautReportFolder").map { URL(fileURLWithPath: $0, isDirectory: true) }
         let folder = testFolder ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSHomeDirectory())
@@ -134,10 +143,10 @@ extension AppModel {
         while FileManager.default.fileExists(atPath: file.path) {
             file = folder.appendingPathComponent(ProblemReport.fileName().replacingOccurrences(of: ".txt", with: " \(copy).txt")); copy += 1
         }
-        do { try reportText(for: notice).write(to: file, atomically: true, encoding: .utf8) }
+        do { try reportText(for: notice, note: note).write(to: file, atomically: true, encoding: .utf8) }
         catch { self.error = "Portnaut could not save the report: \(error.localizedDescription)"; return }
         if testFolder == nil { NSWorkspace.shared.activateFileViewerSelecting([file]) }
-        savedReport = SavedReport(file: file, subject: ProblemReport.mailSubject(version: Publisher.version, program: notice?.name))
+        savedReport = SavedReport(file: file, subject: ProblemReport.mailSubject(version: Publisher.version, program: notice?.name), note: note)
     }
 
     /// Write Email in the Report saved alert. Apple Mail, when it is the mail app, gets the report
@@ -148,14 +157,14 @@ extension AppModel {
         if let mailApp, Bundle(url: mailApp)?.bundleIdentifier == "com.apple.mail", let service = NSSharingService(named: .composeEmail) {
             service.recipients = [Publisher.supportEmail]
             service.subject = report.subject
-            let body = ProblemReport.mailBody(fileName: report.file.lastPathComponent, attached: true)
+            let body = ProblemReport.mailBody(fileName: report.file.lastPathComponent, attached: true, note: report.note)
             if service.canPerform(withItems: [body, report.file]) { service.perform(withItems: [body, report.file]); return }
         }
         var mail = URLComponents()
         mail.scheme = "mailto"
         mail.path = Publisher.supportEmail
         mail.queryItems = [URLQueryItem(name: "subject", value: report.subject),
-                           URLQueryItem(name: "body", value: ProblemReport.mailBody(fileName: report.file.lastPathComponent, attached: false))]
+                           URLQueryItem(name: "body", value: ProblemReport.mailBody(fileName: report.file.lastPathComponent, attached: false, note: report.note))]
         if let url = mail.url { NSWorkspace.shared.open(url) }
     }
 }
@@ -176,7 +185,7 @@ struct ProblemAlerts: ViewModifier {
                 if let component = notice.missingComponent, let bottle = model.library.bottle(notice.bottleID) {
                     Button("Accept and Install") { model.problem = nil; model.installComponent(component, in: bottle) }
                 }
-                Button("Report a Problem…") { model.problem = nil; model.sendProblemReport(for: notice) }
+                Button("Report a Problem…") { model.problem = nil; model.lastProblem = notice; model.confirmingReport = true }
                 Button("OK", role: .cancel) { model.problem = nil }
             } message: { notice in
                 Text(Self.message(for: notice))
@@ -189,10 +198,11 @@ struct ProblemAlerts: ViewModifier {
                 Text("Portnaut saved “\(report.file.lastPathComponent)” in your Downloads folder. Email it to \(Publisher.supportEmail), with a line about what you were doing: Write Email starts the message, or attach it in the mail you use.")
             }
             .alert("Report a Problem", isPresented: $model.confirmingReport) {
-                Button("Create Report") { model.sendProblemReport(for: model.lastProblem) }
+                TextField("What were you doing? (optional)", text: $model.reportNote)
+                Button("Create Report") { model.sendProblemReport(for: model.lastProblem, note: model.reportNote); model.reportNote = "" }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Portnaut saves a report to your Downloads folder for you to email to \(Publisher.name). It holds Portnaut’s logs and settings, with your name, email addresses, passwords and tokens left out, and you can read it first. Nothing is sent unless you send it.")
+                Text("Say in a line what you were doing, such as the game you started and what you saw. Portnaut saves a report to your Downloads folder for you to email to \(Publisher.name). It holds Portnaut’s logs and settings, with your name, email addresses, passwords and tokens left out, and you can read it first. Nothing is sent unless you send it.")
             }
     }
 }

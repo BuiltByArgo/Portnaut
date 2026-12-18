@@ -98,7 +98,7 @@ struct FeaturedGame: View {
                     Text(entry.game.name).font(.system(size: 38, weight: .medium, design: .rounded)).tracking(-1.2).lineLimit(2).frame(maxWidth: 520, alignment: .leading)
                     HStack(spacing: 8) {
                         Tag(text: entry.bottle.name)
-                        if entry.game.launcherArguments != nil, let launcher = entry.bottle.launcher { Tag(text: launcher.title) }
+                        if entry.game.startsThroughLauncher, let launcher = entry.bottle.launcher { Tag(text: launcher.title) }
                         if let analysis, let api = analysis.imported.first ?? analysis.mentioned.first { Tag(text: api.title) }
                         RendererBadge(current: entry.bottle.renderer, recommended: analysis?.recommendation)
                     }.padding(.top, 22)

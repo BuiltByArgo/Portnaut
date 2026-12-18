@@ -199,7 +199,7 @@ struct BottleDetail: View {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(game.name).font(.system(size: 13, weight: .medium))
-                            Text((game.launcherArguments != nil ? "Through \(bottle.launcher?.title ?? "the launcher") · " : "") + "C:\\" + game.executable.replacingOccurrences(of: "/", with: "\\"))
+                            Text((game.startsThroughLauncher ? "Through \(bottle.launcher?.title ?? "the launcher") · " : "") + "C:\\" + game.executable.replacingOccurrences(of: "/", with: "\\"))
                                 .font(.system(size: 10, design: .monospaced)).foregroundStyle(Palette.muted).lineLimit(1).truncationMode(.middle)
                         }
                         Spacer()

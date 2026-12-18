@@ -38,7 +38,9 @@ final class GameSettingsDraft: ObservableObject {
     @Published var windowsVersion: WindowsVersion?
     @Published var dlls: [DllRow]
     @Published var variables: [VariableRow]
+    @Published var startsDirectly: Bool
     init(_ game: Game) {
+        startsDirectly = game.startsDirectly
         name = game.name
         arguments = ProgramScanner.joinCommandLine(game.arguments)
         windowsVersion = game.windowsVersion
@@ -52,6 +54,7 @@ final class GameSettingsDraft: ObservableObject {
         game.arguments = ProgramScanner.splitCommandLine(arguments)
         game.windowsVersion = windowsVersion
         game.environment = environment
+        game.startsDirectly = game.launcherArguments != nil && startsDirectly
         game.dllOverrides = Dictionary(dlls.compactMap { row -> (String, DllOverride)? in
             let name = row.name.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: ".dll", with: "")
             return name.isEmpty ? nil : (name, row.mode)
@@ -93,7 +96,8 @@ struct GameSettingsSheet: View {
 
     var body: some View {
         let game = entry.game, bottle = entry.bottle
-        let viaLauncher = game.launcherArguments != nil
+        let viaLauncher = game.launcherArguments != nil && !draft.startsDirectly
+        let launcherTitle = bottle.launcher?.title ?? "its launcher"
         let sharing = bottle.games.filter { $0.id != game.id && $0.programName.caseInsensitiveCompare(game.programName) == .orderedSame }
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
@@ -105,6 +109,12 @@ struct GameSettingsSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     section("Name") { TextField("Name", text: $draft.name).textFieldStyle(.roundedBorder) }
+                    if game.launcherArguments != nil {
+                        section("How it starts") {
+                            Toggle("Start the game itself, not through \(launcherTitle)", isOn: $draft.startsDirectly)
+                            note("For a game that won’t start through \(launcherTitle), such as an Unreal Engine game that says it needs Visual C++ even when it’s installed. That check runs before the game, in the program \(launcherTitle) starts. Most games still need \(launcherTitle) open: start it first, then press Play, and the game starts beside it.")
+                        }
+                    }
                     section("Launch arguments") {
                         TextField("e.g. -windowed -dx11", text: $draft.arguments).textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
                         note(viaLauncher ? "Passed to the game through \(bottle.launcher?.title ?? "its launcher") (after -applaunch). Quotes group words." : "Quotes group words, as on Windows.")

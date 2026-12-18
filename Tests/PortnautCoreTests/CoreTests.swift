@@ -454,6 +454,17 @@ final class CoreTests {
         let deadSpace = try #require(current.games.first { $0.name == "Dead Space & More" })
         #expect(try service.launchCommand(for: deadSpace, in: current).executable.lastPathComponent == "Dead Space.exe")
         #expect(service.analyze(deadSpace, in: current)?.recommendation.renderer == .d3dmetal)
+        // Set to start directly, a Steam game starts its own executable, and keeps its app id for switching back.
+        var direct = portal
+        direct.startsDirectly = true
+        #expect(!direct.startsThroughLauncher && portal.startsThroughLauncher)
+        #expect(try service.launchCommand(for: direct, in: current).executable.lastPathComponent == (portal.executable as NSString).lastPathComponent)
+        #expect(direct.steamAppID == 400)
+        let saved = try JSONDecoder().decode(Game.self, from: JSONEncoder().encode(direct))
+        #expect(saved.startsDirectly && saved.launcherArguments == ["-applaunch", "400"])
+        // Libraries saved before 0.15.1 have no such setting.
+        let old = try JSONDecoder().decode(Game.self, from: Data(#"{"id":"p","name":"P","executable":"p.exe","launcherArguments":["-applaunch","400"]}"#.utf8))
+        #expect(!old.startsDirectly && old.startsThroughLauncher)
         // Without its launcher, a launcher-started game cannot start.
         var bare = current
         bare.launcher = nil
