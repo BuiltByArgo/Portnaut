@@ -172,7 +172,7 @@ public enum ProblemReport {
     /// Removes what could identify the person: the home folder, their user name in Windows paths
     /// (Wine names the bottle's user folder after the Mac's), their full name, the Mac's name,
     /// email addresses, and the values of passwords, tokens and account ids. `secrets` false leaves
-    /// out the last part, for text Portnaut writes itself: a game called "Scratch the Ticket" would
+    /// out the last part, for text Portnaut writes itself: a game called "Quill’s Last Ticket" would
     /// otherwise lose the word after "Ticket:" in the bottle listing.
     public static func redact(_ text: String, home: String, userName: String, fullName: String = "", hostName: String = "", secrets: Bool = true) -> String {
         var result = text

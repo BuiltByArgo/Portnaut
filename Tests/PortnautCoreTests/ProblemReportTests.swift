@@ -304,10 +304,10 @@ struct ProblemReportTests {
         }
     }
 
-    /// A Steam game called "Scratch the Ticket" lost "Program" from its path in the bottle listing,
+    /// A Steam game with "Ticket" at the end of its name lost "Program" from its path in the bottle listing,
     /// taken for a ticket's value (December 2026). Portnaut's own text is not searched for secrets.
     @Test func portnautsOwnTextKeepsWordsAfterKeyNames() {
-        let listing = "  Scratch the Ticket: Program Files (x86)/Steam/steamapps/common/Scratch Ticket/LotteryTicket.exe"
+        let listing = "  Quill’s Last Ticket: Program Files (x86)/Steam/steamapps/common/Quills Last Ticket/LastTicket.exe"
         #expect(ProblemReport.redact(listing, home: "", userName: "sam", secrets: false) == listing)
         #expect(ProblemReport.redact(listing, home: "", userName: "sam").contains("[removed]"))
         // Names and emails still go.
@@ -323,8 +323,8 @@ struct ProblemReportTests {
     /// Two reports in a row came with the email's questions left empty; what the person types in
     /// Portnaut goes into the email too.
     @Test func theNoteGoesIntoTheEmail() {
-        let body = ProblemReport.mailBody(fileName: "r.txt", attached: true, note: "  Started Scratch the Ticket, it asked for Visual C++\n")
-        #expect(body.contains("What I was doing when it went wrong:\nStarted Scratch the Ticket, it asked for Visual C++\n\nWhat I expected"))
+        let body = ProblemReport.mailBody(fileName: "r.txt", attached: true, note: "  Started Quill’s Last Ticket, it asked for Visual C++\n")
+        #expect(body.contains("What I was doing when it went wrong:\nStarted Quill’s Last Ticket, it asked for Visual C++\n\nWhat I expected"))
         #expect(ProblemReport.mailBody(fileName: "r.txt", attached: true).contains("What I was doing when it went wrong:\n\n\nWhat I expected"))
     }
 
