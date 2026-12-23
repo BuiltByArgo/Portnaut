@@ -393,7 +393,18 @@ public final class WineService: @unchecked Sendable {
     public func createBottle(name: String, launcher: Launcher?, renderer: Renderer, windowsVersion: WindowsVersion? = nil, easyMode: Bool = true) async throws -> Bottle {
         guard paths.runtimeReady else { throw PortnautError("Prepare Portnaut first.") }
         var library = try paths.loadLibrary()
-        var bottle = Bottle(id: library.newBottleID(for: name), name: name, launcher: launcher, renderer: renderer)
+        let fm = FileManager.default
+        try fm.createDirectory(at: paths.bottles, withIntermediateDirectories: true)
+        // A finished bottle the library no longer lists (library.json lost or edited) is taken up again under
+        // its name. Any other folder in the way is not Portnaut's to change: the new bottle gets the next name.
+        let id = library.newBottleID(for: name) { candidate in
+            let folder = paths.bottles.appendingPathComponent(candidate)
+            return (try? fm.attributesOfItem(atPath: folder.path)) != nil && !BottlePaths(prefix: folder).ready
+        }
+        var bottle = Bottle(id: id, name: name, launcher: launcher, renderer: renderer)
+        let existing = paths.bottle(bottle).ready
+        // Fails if something is there after all, before the cleanup below could remove it.
+        if !existing { try fm.createDirectory(at: paths.bottle(bottle).prefix, withIntermediateDirectories: false) }
         let settings = self.settings
         bottle.windowsVersion = windowsVersion ?? settings.newBottleWindowsVersion
         bottle.options.recordPerformance = settings.recordPerformanceInNewBottles
@@ -402,7 +413,7 @@ public final class WineService: @unchecked Sendable {
         bottle.createdAt = Date()
         do { try await prepareBottle(bottle) }
         catch {
-            try? FileManager.default.removeItem(at: paths.bottle(bottle).prefix)
+            if !existing { try? fm.removeItem(at: paths.bottle(bottle).prefix) }
             throw error
         }
         library.update(bottle)
@@ -426,6 +437,7 @@ public final class WineService: @unchecked Sendable {
             }
         }
         try mapRuntimeDrive(bottlePaths)
+        mapFontDrive(bottlePaths)
         try await applyProfile(bottle)
         try await ProcessRunner.run(paths.wine(for: bottle.renderer), ["cmd", "/c", "ver"], environment: environment(for: bottle), directory: bottlePaths.drive, log: paths.setupLog, timeout: 30)
         // Wine writes system.reg when its server exits. A new environment has no programs of the
@@ -478,8 +490,25 @@ public final class WineService: @unchecked Sendable {
     }
     static let runtimeDrive = "y"
 
+    /// Windows programs built with .NET's WPF ask where a font's file is and read the answer as an
+    /// address. Without Z:, a Mac font's answer is "\??\unix\System\Library\Fonts\…", which .NET rejects
+    /// ("Invalid URI"), so such a program closed as soon as it drew text. This drive exposes only
+    /// macOS's own fonts, which nothing can change. Never stops a program from starting.
+    func mapFontDrive(_ bottlePaths: BottlePaths) {
+        let fm = FileManager.default
+        let devices = bottlePaths.prefix.appendingPathComponent("dosdevices")
+        guard let names = try? fm.contentsOfDirectory(atPath: devices.path),
+              !names.contains(where: { (try? fm.destinationOfSymbolicLink(atPath: devices.appendingPathComponent($0).path)) == Self.fontFolder }),
+              // A letter in use, by a drive someone added, is left alone.
+              let letter = Self.fontDrives.first(where: { letter in !names.contains { $0.lowercased() == "\(letter):" } }) else { return }
+        try? fm.createSymbolicLink(atPath: devices.appendingPathComponent("\(letter):").path, withDestinationPath: Self.fontFolder)
+    }
+    static let fontDrives = ["x", "w", "v", "u", "t"]
+    static let fontFolder = "/System/Library/Fonts"
+
     /// The bottle's Windows version, display resolution mode, and per-program values.
-    public static func profile(for bottle: Bottle) -> String {
+    /// `removedPrograms`: programs that were games once; their per-program settings are cleared.
+    public static func profile(for bottle: Bottle, removedPrograms: [String] = []) -> String {
         let dpi = bottle.retinaMode ? "000000c0" : "00000060"
         return """
         Windows Registry Editor Version 5.00
@@ -497,11 +526,11 @@ public final class WineService: @unchecked Sendable {
         [HKEY_CURRENT_USER\\Software\\Wine\\Fonts]
         "LogPixels"=dword:\(dpi)
 
-        """ + controllerRegistry(bottle.controllers) + componentRegistry(bottle) + gameRegistry(bottle.games)
+        """ + controllerRegistry(bottle.controllers) + componentRegistry(bottle) + gameRegistry(bottle.games, removed: removedPrograms)
             + (bottle.launcher?.registry ?? "")
-            // Rockstar's games open the Rockstar Games Launcher from any store (GTA V and Red Dead
-            // Redemption 2 bought on Steam or Epic too), so its Social Club window needs its fix everywhere.
-            + (bottle.launcher == .rockstar ? "" : Launcher.rockstar.registry)
+            // Rockstar's and Ubisoft's games open their publisher's launcher from any store (GTA V bought
+            // on Steam or Epic too), so those launchers' windows need their fix everywhere.
+            + [Launcher.rockstar, .ubisoft].filter { $0 != bottle.launcher }.map(\.registry).joined()
             // Crash details go to C:\\Portnaut\\crash.log for problem reports, not to Wine's crash dialog.
             + ProblemReport.crashRegistry
     }
@@ -521,9 +550,14 @@ public final class WineService: @unchecked Sendable {
         guard !dlls.isEmpty else { return "" }
         return "[HKEY_CURRENT_USER\\Software\\Wine\\DllOverrides]\n" + dlls.map { "\"\($0)\"=\"native,builtin\"" }.joined(separator: "\n") + "\n\n"
     }
-    /// Per-program settings by file name. Each game's keys are rewritten, so cleared settings go away.
-    static func gameRegistry(_ games: [Game]) -> String {
+    /// Per-program settings by file name. Each game's keys are rewritten, so cleared settings go away; a
+    /// removed program's are cleared as for a game without settings.
+    static func gameRegistry(_ games: [Game], removed: [String] = []) -> String {
         var lines: [String] = []
+        for program in removed {
+            let key = "HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\\(program)"
+            lines += ["[-\(key)\\DllOverrides]", "[\(key)]", "\"Version\"=-", ""]
+        }
         for game in games {
             let key = "HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\\(game.programName)"
             lines.append("[-\(key)\\DllOverrides]")
@@ -539,12 +573,25 @@ public final class WineService: @unchecked Sendable {
     public func applyProfile(_ bottle: Bottle) async throws {
         let directory = paths.bottle(bottle).drive.appendingPathComponent("Portnaut")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let profile = Self.profile(for: bottle)
-        try Data(profile.utf8).write(to: directory.appendingPathComponent("profile.reg"), options: .atomic)
+        let applied = directory.appendingPathComponent("profile.applied")
+        let removed = Self.removedPrograms(from: (try? String(contentsOf: applied, encoding: .utf8)) ?? "", games: bottle.games)
+        try Data(Self.profile(for: bottle, removedPrograms: removed).utf8).write(to: directory.appendingPathComponent("profile.reg"), options: .atomic)
         try await ProcessRunner.run(paths.wine(for: bottle.renderer), ["reg", "import", "C:\\Portnaut\\profile.reg"], environment: environment(for: bottle),
                                     directory: paths.bottle(bottle).drive, log: paths.setupLog, timeout: 30)
-        // Written only once the import worked, so a failed one is tried again next time.
-        try? Data(profile.utf8).write(to: directory.appendingPathComponent("profile.applied"), options: .atomic)
+        // Written only once the import worked, so a failed one is tried again next time. Without the removed
+        // programs: they are cleared once, and keys set by hand later stay.
+        try? Data(Self.profile(for: bottle).utf8).write(to: applied, options: .atomic)
+    }
+
+    /// The programs the profile last applied has game settings for (gameRegistry) that are no longer games.
+    /// Wine compares key names without case.
+    static func removedPrograms(from applied: String, games: [Game]) -> [String] {
+        let start = "[-HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\", end = "\\DllOverrides]"
+        var seen = Set(games.map { $0.programName.lowercased() })
+        return applied.components(separatedBy: "\n")
+            .filter { $0.hasPrefix(start) && $0.hasSuffix(end) && $0.count > start.count + end.count }
+            .map { String($0.dropFirst(start.count).dropLast(end.count)) }
+            .filter { seen.insert($0.lowercased()).inserted }
     }
 
     /// Applies the profile when it differs from the one last applied, as for a bottle made by an older
@@ -621,6 +668,7 @@ public final class WineService: @unchecked Sendable {
         guard paths.runtimeReady, paths.bottle(bottle).ready else { throw PortnautError("Prepare Portnaut first.") }
         let winPath = try paths.bottle(bottle).windowsPath(executable)
         guard FileManager.default.fileExists(atPath: executable.path) else { throw PortnautError("The Windows program could not be found. Use Locate game or reinstall it.") }
+        mapFontDrive(paths.bottle(bottle))
         await applyProfileIfChanged(bottle)
         let status = try await ProcessRunner.run(paths.wine(for: bottle.renderer), [winPath] + arguments, environment: environment(for: bottle, game: game),
                                                  directory: executable.deletingLastPathComponent(), log: paths.sessionLog, timeout: nil, allowFailure: true)
@@ -982,6 +1030,7 @@ public final class WineService: @unchecked Sendable {
         }
         let before = Set(detectPrograms(in: bottle).map(\.id))
         try takeSnapshot(of: bottle, label: "Before installing \(file.lastPathComponent)", automatic: true)
+        mapFontDrive(paths.bottle(bottle))
         await applyProfileIfChanged(bottle)
         let fm = FileManager.default
         let drive = paths.bottle(bottle).prefix.appendingPathComponent("dosdevices/\(Self.installerDrive):")

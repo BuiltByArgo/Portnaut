@@ -105,15 +105,22 @@ final class CoreTests {
         plain.highResolution = false
         let other = WineService.profile(for: plain)
         #expect(other.contains("\"Version\"=\"win11\"") && other.contains("\"RetinaMode\"=\"n\"") && other.contains("\"LogPixels\"=dword:00000060"))
-        // Only Social Club's entry, which every bottle carries.
-        #expect(!other.replacingOccurrences(of: Launcher.rockstar.registry, with: "").contains("AppDefaults"))
+        // Only the entries every bottle carries: Social Club's and Ubisoft Connect's.
+        #expect(!other.replacingOccurrences(of: Launcher.rockstar.registry, with: "").replacingOccurrences(of: Launcher.ubisoft.registry, with: "").contains("AppDefaults"))
     }
     @Test func testUbisoftConnectGetsBrowserSwitchesAndNoGPUIdentity() {
         // Connect's browser draws through ANGLE in its own process. Portnaut never changes the GPU that
         // Connect reports (0.6.0's optional AMD identity was removed in 0.7.0).
         #expect(Launcher.ubisoft.arguments == ["--in-process-gpu", "--use-gl=angle", "--use-angle=d3d11", "--disable-gpu-compositing"])
         let profile = WineService.profile(for: Bottle(id: "u", name: "U", launcher: .ubisoft, renderer: .dxmt))
-        #expect(!profile.contains("VideoPci") && !profile.contains("UbisoftConnect.exe") && Launcher.ubisoft.registry.isEmpty)
+        #expect(!profile.contains("VideoPci") && !profile.contains("UbisoftConnect.exe"))
+        // A game bought elsewhere opens Connect itself, without Portnaut's arguments, and its window was
+        // transparent (December 2026): every bottle has the same switches for upc.exe, once.
+        for launcher in [nil] + Launcher.allCases.map(Optional.some) {
+            let profile = WineService.profile(for: Bottle(id: "b", name: "B", launcher: launcher, renderer: .d3dmetal))
+            #expect(profile.components(separatedBy: "[HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\upc.exe]\n\"CommandLineAppend\"=\"--in-process-gpu --use-gl=angle --use-angle=d3d11 --disable-gpu-compositing\"\n").count == 2)
+            #expect(profile.components(separatedBy: "AppDefaults\\upc.exe]").count == 2)
+        }
     }
     @Test func testLegacyLibraryBecomesAUbisoftBottle() throws {
         let paths = PortnautPaths(root: root)
@@ -142,7 +149,69 @@ final class CoreTests {
         #expect(library.newBottleID(for: "Steam & Friends!") == "steam-friends")
         library.bottles = [Bottle(id: "steam", name: "Steam", renderer: .dxmt)]
         #expect(library.newBottleID(for: "Steam") == "steam-2")
+        #expect(library.newBottleID(for: "Steam") { $0 == "steam-2" } == "steam-3")
         #expect(library.newBottleID(for: "😀") == "bottle")
+    }
+    /// A failed creation removes only the folder it reserved: a folder left by a bottle no longer in the
+    /// library keeps its contents, and the new bottle takes the next free name.
+    @Test func testAFailedBottleCreationLeavesAnUnlistedFolderAlone() async throws {
+        let paths = PortnautPaths(root: root)
+        let fm = FileManager.default
+        // A runtime whose Wine records the prefix it was given and fails, so wineboot fails.
+        let ran = root.appendingPathComponent("wine-prefix.txt")
+        for renderer in Renderer.allCases {
+            let wine = paths.wine(for: renderer)
+            try fm.createDirectory(at: wine.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("#!/bin/sh\necho \"$WINEPREFIX\" > '\(ran.path)'\nexit 1\n".utf8).write(to: wine)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wine.path)
+        }
+        try Data().write(to: paths.runtimeMarker)
+        try fm.createDirectory(at: paths.libraries, withIntermediateDirectories: true)
+        try Data().write(to: paths.libraries.appendingPathComponent("libinotify.0.dylib"))
+        #expect(paths.runtimeReady)
+        try paths.saveLibrary(Library())
+        let leftover = paths.bottles.appendingPathComponent("steam/drive_c/saves.dat")
+        try fm.createDirectory(at: leftover.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("kept".utf8).write(to: leftover)
+        let service = WineService(paths: paths, metalShim: nil)
+        await #expect(throws: (any Error).self) {
+            _ = try await service.createBottle(name: "Steam", launcher: .steam, renderer: .dxmt)
+        }
+        #expect((try? String(contentsOf: leftover, encoding: .utf8)) == "kept")
+        let reserved = paths.bottles.appendingPathComponent("steam-2")
+        #expect((try? String(contentsOf: ran, encoding: .utf8)) == reserved.path + "\n")
+        #expect(!fm.fileExists(atPath: reserved.path))
+        #expect(try paths.loadLibrary().bottles.isEmpty)
+    }
+    /// A finished bottle the library no longer lists comes back under its name, and stays when that fails.
+    @Test func testAFinishedUnlistedBottleIsTakenUpAgain() async throws {
+        let paths = PortnautPaths(root: root)
+        let fm = FileManager.default
+        func wine(exiting status: Int) throws {
+            for renderer in Renderer.allCases {
+                let wine = paths.wine(for: renderer)
+                try fm.createDirectory(at: wine.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data("#!/bin/sh\nmkdir -p \"$WINEPREFIX/dosdevices\"\nexit \(status)\n".utf8).write(to: wine)
+                try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wine.path)
+            }
+        }
+        try wine(exiting: 1)
+        try Data().write(to: paths.runtimeMarker)
+        try fm.createDirectory(at: paths.libraries, withIntermediateDirectories: true)
+        try Data().write(to: paths.libraries.appendingPathComponent("libinotify.0.dylib"))
+        try paths.saveLibrary(Library())
+        let old = BottlePaths(prefix: paths.bottles.appendingPathComponent("steam")), save = old.drive.appendingPathComponent("saves.dat")
+        try fm.createDirectory(at: old.drive, withIntermediateDirectories: true)
+        try fm.createDirectory(at: old.prefix.appendingPathComponent("dosdevices"), withIntermediateDirectories: true)
+        for file in [old.marker, old.prefix.appendingPathComponent("system.reg"), save] { try Data("kept".utf8).write(to: file) }
+        let service = WineService(paths: paths, metalShim: nil)
+        await #expect(throws: (any Error).self) { _ = try await service.createBottle(name: "Steam", launcher: .steam, renderer: .dxmt) }
+        #expect((try? String(contentsOf: save, encoding: .utf8)) == "kept")
+        try wine(exiting: 0)
+        #expect(try await service.createBottle(name: "Steam", launcher: .steam, renderer: .dxmt).id == "steam")
+        #expect((try? String(contentsOf: save, encoding: .utf8)) == "kept")
+        #expect(try paths.loadLibrary().bottles.map(\.id) == ["steam"])
+        #expect(try await service.createBottle(name: "Steam", launcher: .steam, renderer: .dxmt).id == "steam-2")
     }
 
     // MARK: - Renderers and recommendations
@@ -818,6 +887,26 @@ final class CoreTests {
         #expect(WineService.runtimeDrive != WineService.installerDrive)
     }
 
+    /// Without a drive for them, .NET programs that use WPF closed at their first line of text.
+    @Test func testMacFontsGetADriveOfTheirOwn() throws {
+        let fm = FileManager.default
+        let service = WineService(paths: PortnautPaths(root: root), metalShim: nil)
+        let bottle = service.paths.bottle(Bottle(id: "b", name: "B", renderer: .dxmt))
+        let devices = bottle.prefix.appendingPathComponent("dosdevices")
+        func target(_ letter: String) -> String? { try? fm.destinationOfSymbolicLink(atPath: devices.appendingPathComponent("\(letter):").path) }
+        service.mapFontDrive(bottle)
+        #expect(!fm.fileExists(atPath: devices.path))
+        // A drive someone added keeps its letter, also when what it points to is gone.
+        try fm.createDirectory(at: devices, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: devices.appendingPathComponent("x:").path, withDestinationPath: "/Volumes/Unplugged")
+        service.mapFontDrive(bottle)
+        service.mapFontDrive(bottle)
+        #expect(target("x") == "/Volumes/Unplugged")
+        #expect(target("w") == "/System/Library/Fonts")
+        #expect(try fm.contentsOfDirectory(atPath: devices.path).count == 2)
+        #expect(!WineService.fontDrives.contains(WineService.runtimeDrive) && !WineService.fontDrives.contains(WineService.installerDrive))
+    }
+
     // MARK: - Settings, components and controllers
 
     @Test func testOlderLibrariesLoadWithDefaults() throws {
@@ -863,6 +952,74 @@ final class CoreTests {
         #expect(profile.contains("[HKEY_CURRENT_USER\\Software\\Wine\\DllOverrides]\n\"concrt140\"=\"native,builtin\""))
         #expect(profile.contains("\"vcruntime140_1\"=\"native,builtin\""))
         #expect(!profile.contains("msvcp120"))
+    }
+
+    @Test func testRemovedGamesProgramKeysAreEmptiedAtTheNextImport() async throws {
+        let paths = PortnautPaths(root: root), service = WineService(paths: paths, metalShim: nil)
+        var bottle = Bottle(id: "b", name: "B", renderer: .dxmt)
+        var game = Game(id: "g", name: "G", executable: "Games/G/game.exe")
+        game.dllOverrides = ["dinput8": .nativeThenBuiltin]
+        game.windowsVersion = .win7
+        bottle.games = [game, Game(id: "h", name: "H", executable: "Games/H/h.exe")]
+        // A wine that keeps the file it is asked to import, and fails while "fail" exists.
+        let wine = paths.wine(for: bottle.renderer), drive = paths.bottle(bottle).drive
+        try FileManager.default.createDirectory(at: wine.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
+        try Data("#!/bin/sh\n[ -e fail ] && exit 1\ncat Portnaut/profile.reg > imported.reg\n".utf8).write(to: wine)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wine.path)
+        func imported() throws -> String { try String(contentsOf: drive.appendingPathComponent("imported.reg"), encoding: .utf8) }
+        let emptied = "[-HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\game.exe\\DllOverrides]\n[HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\game.exe]\n\"Version\"=-"
+        try await service.applyProfile(bottle)
+        #expect(try imported().contains("\"dinput8\"=\"native,builtin\""))
+        // Removed from the library, the game's keys are emptied, also when that import failed first.
+        bottle.games.removeAll { $0.id == "g" }
+        try Data().write(to: drive.appendingPathComponent("fail"))
+        await #expect(throws: PortnautError.self) { try await service.applyProfile(bottle) }
+        try FileManager.default.removeItem(at: drive.appendingPathComponent("fail"))
+        try await service.applyProfile(bottle)
+        #expect(try imported().contains(emptied))
+        #expect(try imported().contains("AppDefaults\\h.exe]\n\"Version\"=-"))
+        // Once emptied, the program is left alone, so keys set up later by hand stay.
+        try await service.applyProfile(bottle)
+        #expect(try !imported().contains("game.exe"))
+        // The last game removed is emptied too.
+        bottle.games = []
+        try await service.applyProfile(bottle)
+        #expect(try imported().contains("[-HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\h.exe\\DllOverrides]\n[HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\h.exe]\n\"Version\"=-"))
+    }
+
+    /// A bottle set up by an earlier Portnaut has only the profile last applied to go by.
+    @Test func testAGameRemovedFromAnExistingBottleIsClearedAtItsNextStart() async throws {
+        let paths = PortnautPaths(root: root), service = WineService(paths: paths, metalShim: nil)
+        var bottle = Bottle(id: "b", name: "B", launcher: .steam, renderer: .dxmt)
+        var game = Game(id: "g", name: "G", executable: "Games/G/Game.exe")
+        game.dllOverrides = ["dinput8": .nativeThenBuiltin]
+        bottle.games = [game]
+        let wine = paths.wine(for: bottle.renderer), drive = paths.bottle(bottle).drive, imported = drive.appendingPathComponent("imported.reg")
+        try FileManager.default.createDirectory(at: wine.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: drive.appendingPathComponent("Portnaut"), withIntermediateDirectories: true)
+        try Data("#!/bin/sh\ncat Portnaut/profile.reg > imported.reg\n".utf8).write(to: wine)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wine.path)
+        try Data(WineService.profile(for: bottle).utf8).write(to: drive.appendingPathComponent("Portnaut/profile.applied"))
+        await service.applyProfileIfChanged(bottle)
+        #expect(!FileManager.default.fileExists(atPath: imported.path))
+        bottle.games = []
+        await service.applyProfileIfChanged(bottle)
+        let text = try String(contentsOf: imported, encoding: .utf8)
+        #expect(text.contains("[-HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\Game.exe\\DllOverrides]\n[HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\Game.exe]\n\"Version\"=-"))
+        // Cleared once: the next start has nothing to import.
+        try FileManager.default.removeItem(at: imported)
+        await service.applyProfileIfChanged(bottle)
+        #expect(!FileManager.default.fileExists(atPath: imported.path))
+    }
+    @Test func testOnlyGamesNoLongerThereCountAsRemoved() {
+        var bottle = Bottle(id: "b", name: "B", launcher: .steam, renderer: .dxmt)
+        bottle.games = ["A/One.exe", "B/one.exe", "C/Two.exe", "D/Three.exe"].map { Game(id: $0, name: $0, executable: $0) }
+        let applied = WineService.profile(for: bottle)
+        #expect(WineService.removedPrograms(from: applied, games: bottle.games).isEmpty)
+        // Another game with the same file name, in any case, keeps its keys; a launcher's own programs never count.
+        #expect(WineService.removedPrograms(from: applied, games: [Game(id: "e", name: "E", executable: "E/TWO.EXE")]) == ["One.exe", "Three.exe"])
+        #expect(WineService.removedPrograms(from: "", games: []).isEmpty)
     }
 
     @Test func testUserEnvironmentAddsToPortnautsButCannotReplaceIt() {
@@ -1012,6 +1169,61 @@ final class CoreTests {
         #expect(kept.contains { $0.label == "Chapter 1" && !$0.automatic })
     }
 
+    @Test func testAFailedRestoreLeavesTheBottleAsItWas() async throws {
+        let service = WineService(paths: PortnautPaths(root: root), metalShim: nil)
+        let bottle = Bottle(id: "r", name: "Restore", renderer: .dxmt)
+        try service.paths.saveLibrary(Library(bottles: [bottle]))
+        let drive = service.paths.bottle(bottle).drive
+        try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
+        let snapshot = try service.takeSnapshot(of: bottle, label: "Earlier")
+        let later = drive.appendingPathComponent("after-snapshot.txt")
+        try Data("kept".utf8).write(to: later)
+        let staged = service.paths.bottles.appendingPathComponent(".r.restoring")
+
+        // clonefile has to read the whole tree: a folder no one may read makes it fail with EACCES.
+        let unreadable = service.paths.snapshots(of: bottle).appendingPathComponent(snapshot.id).appendingPathComponent("prefix/unreadable")
+        try FileManager.default.createDirectory(at: unreadable, withIntermediateDirectories: true)
+        #expect(chmod(unreadable.path, 0) == 0)
+        defer { chmod(unreadable.path, 0o755) }
+        let error = await #expect(throws: PortnautError.self) { try await service.restoreSnapshot(snapshot, of: try service.bottle("r")) }
+        #expect(error?.message == "Portnaut could not restore the snapshot (Permission denied).")
+        #expect(try String(contentsOf: later, encoding: .utf8) == "kept")
+        #expect(!FileManager.default.fileExists(atPath: staged.path))
+
+        // A clone left behind by a restore that stopped part-way does not stand in the way of the next one.
+        #expect(chmod(unreadable.path, 0o755) == 0)
+        try FileManager.default.createDirectory(at: staged.appendingPathComponent("drive_c"), withIntermediateDirectories: true)
+        try await service.restoreSnapshot(snapshot, of: try service.bottle("r"))
+        #expect(!FileManager.default.fileExists(atPath: later.path))
+        #expect(FileManager.default.fileExists(atPath: drive.path))
+        #expect(!FileManager.default.fileExists(atPath: staged.path))
+
+        // A bottle that lost its prefix gets the snapshot's back.
+        try FileManager.default.removeItem(at: service.paths.bottle(bottle).prefix)
+        try await service.restoreSnapshot(snapshot, of: try service.bottle("r"))
+        #expect(FileManager.default.fileExists(atPath: drive.path))
+        #expect(!FileManager.default.fileExists(atPath: staged.path))
+    }
+
+    /// The snapshot a restore takes first can push out the oldest automatic one, which may be the one restored.
+    @Test func testTheOldestAutomaticSnapshotCanBeRestored() async throws {
+        let service = WineService(paths: PortnautPaths(root: root), metalShim: nil)
+        let bottle = Bottle(id: "r", name: "Restore", renderer: .dxmt)
+        try service.paths.saveLibrary(Library(bottles: [bottle]))
+        let file = service.paths.bottle(bottle).drive.appendingPathComponent("state.txt")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        for number in 1...3 {
+            try Data("\(number)".utf8).write(to: file)
+            try service.takeSnapshot(of: bottle, label: "\(number)", automatic: true)
+        }
+        try Data("now".utf8).write(to: file)
+        let oldest = try #require(service.snapshots(of: bottle).last)
+        #expect(oldest.label == "1")
+        try await service.restoreSnapshot(oldest, of: bottle)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "1")
+        #expect(service.snapshots(of: bottle).map(\.label) == ["Before restoring “1”", "3", "2"])
+    }
+
     @Test func testSaveBackupsSkipCachesAndRestoreOverTheBottle() async throws {
         let service = WineService(paths: PortnautPaths(root: root), metalShim: nil)
         let bottle = Bottle(id: "b", name: "Backups", renderer: .dxmt)
@@ -1044,6 +1256,44 @@ final class CoreTests {
         // Files the backup does not have are left alone, and a snapshot was taken first.
         #expect(FileManager.default.fileExists(atPath: drive.appendingPathComponent("users/player/Saved Games/Game/slot2.sav").path))
         #expect(service.snapshots(of: bottle).first?.automatic == true)
+    }
+
+    @Test func testRestoresRefuseABottleWhoseWineIsStillRunning() async throws {
+        let service = WineService(paths: PortnautPaths(root: root), metalShim: nil)
+        let fm = FileManager.default
+        let bottle = Bottle(id: "r", name: "Running", renderer: .dxmt)
+        try service.paths.saveLibrary(Library(bottles: [bottle]))
+        let save = service.paths.bottle(bottle).drive.appendingPathComponent("users/player/Saved Games/Game/slot1.sav")
+        try fm.createDirectory(at: save.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("one".utf8).write(to: save)
+        let snapshot = try service.takeSnapshot(of: bottle, label: "One")
+        let backup = try await service.backUpSaves(of: bottle)
+        try Data("two".utf8).write(to: save)
+        // The renderer's wineserver alone, no runtime (so stop does nothing): -k0 for this bottle's prefix exits
+        // with `status` (0 a server runs, 1 none); any other call exits 9, which no restore may take for "none".
+        let wineserver = service.paths.wineserver(for: bottle.renderer)
+        try fm.createDirectory(at: wineserver.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let prefix = service.paths.bottle(bottle).prefix.path
+        func probe(exiting status: Int) throws {
+            let script = "#!/bin/sh\n[ \"$1\" = -k0 ] && [ \"$WINEPREFIX\" = '\(prefix)' ] && exit \(status)\nexit 9\n"
+            try Data(script.utf8).write(to: wineserver)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wineserver.path)
+        }
+
+        // A server still running, and a probe that fails, both stop either restore before it changes anything.
+        for status in [0, 3] {
+            try probe(exiting: status)
+            await #expect(throws: PortnautError.self) { try await service.restoreSnapshot(snapshot, of: bottle) }
+            await #expect(throws: PortnautError.self) { try await service.restoreSaves(backup, to: bottle) }
+            #expect(try String(contentsOf: save, encoding: .utf8) == "two")
+            #expect(service.snapshots(of: bottle).filter(\.automatic).isEmpty)
+        }
+        try probe(exiting: 1)
+        try await service.restoreSaves(backup, to: bottle)
+        #expect(try String(contentsOf: save, encoding: .utf8) == "one")
+        try Data("two".utf8).write(to: save)
+        try await service.restoreSnapshot(snapshot, of: bottle)
+        #expect(try String(contentsOf: save, encoding: .utf8) == "one")
     }
 
     // MARK: - Component updates

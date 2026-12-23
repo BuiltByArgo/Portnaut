@@ -274,8 +274,6 @@ struct ProblemReportTests {
         #expect(ProblemReport.fileName(date: date) == "Portnaut report 2026-12-04 1932.txt")
         #expect(ProblemReport.mailSubject(version: "0.14.0", program: "Mall Tycoon 3") == "Portnaut 0.14.0 problem: Mall Tycoon 3")
         #expect(ProblemReport.mailSubject(version: "0.14.0", program: nil) == "Portnaut 0.14.0 problem")
-        #expect(ProblemReport.mailBody(fileName: "r.txt", attached: false).contains("Please attach the report from your Downloads folder"))
-        #expect(ProblemReport.mailBody(fileName: "r.txt", attached: true).contains("The report is attached: r.txt."))
     }
 
     @Test func testGeneralMIDISoundBank() {
@@ -320,12 +318,14 @@ struct ProblemReportTests {
         #expect(report.contains("ticket=[removed]") && !report.contains("abc123"))
     }
 
-    /// Two reports in a row came with the email's questions left empty; what the person types in
-    /// Portnaut goes into the email too.
-    @Test func theNoteGoesIntoTheEmail() {
-        let body = ProblemReport.mailBody(fileName: "r.txt", attached: true, note: "  Started Quill’s Last Ticket, it asked for Visual C++\n")
-        #expect(body.contains("What I was doing when it went wrong:\nStarted Quill’s Last Ticket, it asked for Visual C++\n\nWhat I expected"))
-        #expect(ProblemReport.mailBody(fileName: "r.txt", attached: true).contains("What I was doing when it went wrong:\n\n\nWhat I expected"))
+    /// One problem came as two reports minutes apart (December 2026): the window offers the first again.
+    @Test func theLastReportIsOfferedForTwoDays() throws {
+        let made = Date(timeIntervalSince1970: 1_800_000_000)
+        let report = MadeReport(path: "/Users/sam/Downloads/Portnaut report 2026-12-04 1932.txt", date: made, program: "Quill’s Last Ticket", note: "It closed", version: "0.15.1")
+        #expect(report.fileName == "Portnaut report 2026-12-04 1932.txt")
+        #expect(report.isRecent(at: made.addingTimeInterval(240)) && report.isRecent(at: made))
+        #expect(!report.isRecent(at: made.addingTimeInterval(3 * 86400)) && !report.isRecent(at: made.addingTimeInterval(-60)))
+        #expect(try JSONDecoder().decode(MadeReport.self, from: JSONEncoder().encode(report)) == report)
     }
 
     /// Sikarugir's v1.0 release dropped Template 1.0.11 in December 2026, and every first Prepare got a 404.
@@ -342,6 +342,10 @@ struct ProblemReportTests {
         #expect(Launcher.epic.diagnosticLogs == ["users/*/AppData/Local/EpicGamesLauncher/Saved/Logs/EpicGamesLauncher.log"])
         #expect(Launcher.ubisoft.diagnosticLogs.first == "Program Files (x86)/Ubisoft/Ubisoft Game Launcher/logs/launcher_log.txt")
         #expect(Launcher.steam.diagnosticLogs.isEmpty)
+        // A Ubisoft game from Steam runs Connect in the Steam bottle, so its logs are looked for there too.
+        #expect(Launcher.diagnosed(in: Bottle(id: "s", name: "S", launcher: .steam, renderer: .dxmt)) == [.steam, .ubisoft])
+        #expect(Launcher.diagnosed(in: Bottle(id: "u", name: "U", launcher: .ubisoft, renderer: .dxmt)) == [.ubisoft])
+        #expect(Launcher.diagnosed(in: Bottle(id: "g", name: "G", renderer: .dxmt)) == [.ubisoft])
     }
 
     @Test func testMacDetails() {

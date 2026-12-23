@@ -80,14 +80,10 @@ final class AppModel: ObservableObject {
     @Published var problem: ProblemNotice?
     /// The latest such problem since Portnaut opened, included when a report is made later.
     @Published var lastProblem: ProblemNotice?
-    /// Report a Problem from a menu or the Diagnostics page: says what the report holds first.
-    @Published var confirmingReport = false
-    /// What the person typed in Report a Problem about what they were doing; written into the report.
-    @Published var reportNote = ""
+    /// The Report a Problem window, when it is open.
+    @Published var reporting: ReportDraft?
     /// The game the person last pressed Play on since Portnaut opened, and how it started, for reports.
     var lastStarted: String?
-    /// A report just saved: the alert says where it is and where to send it.
-    @Published var savedReport: SavedReport?
     /// Set when this launch is the first of a newer version: Portnaut says it was updated.
     @Published var updatedTo: String?
     /// Shown while a held update is about to install and Portnaut is about to close.
@@ -162,7 +158,7 @@ final class AppModel: ObservableObject {
         problem = notice
         lastProblem = notice
         // With -PortnautReportFolder (for checking reports) the report is also saved at once.
-        if UserDefaults.standard.string(forKey: "PortnautReportFolder") != nil { sendProblemReport(for: notice) }
+        if UserDefaults.standard.string(forKey: "PortnautReportFolder") != nil { _ = saveReport(for: notice, note: "") }
         return true
     }
     func ready(_ bottle: Bottle) -> Bool { readyBottles.contains(bottle.id) }
@@ -194,6 +190,8 @@ final class AppModel: ObservableObject {
         if UserDefaults.standard.bool(forKey: "PortnautShowUpdates") { openComponentUpdates() }
         // Launch argument for checking the sheet: -PortnautShowWillItRun "<title>"
         if let query = UserDefaults.standard.string(forKey: "PortnautShowWillItRun") { willItRunQuery = query; showingWillItRun = true }
+        // Launch argument for checking the window: -PortnautShowReport YES
+        if UserDefaults.standard.bool(forKey: "PortnautShowReport") { reportProblem() }
         // Launch argument for checking the sheet: -PortnautShowNewBottle YES
         showingNewBottle = UserDefaults.standard.bool(forKey: "PortnautShowNewBottle")
         // Launch argument for checking the sheet: -PortnautInitialGameSettings <game id>

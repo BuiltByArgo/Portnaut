@@ -31,7 +31,7 @@ struct PortnautApp: App {
                 Button("Save Report…") { model.exportDiagnostics() }
             }
             CommandGroup(replacing: .help) {
-                Button("Report a Problem…") { model.confirmingReport = true }
+                Button("Report a Problem…") { model.reportProblem() }
                 Button("Email \(Publisher.name) Support…") { NSWorkspace.shared.open(Publisher.supportMail) }
                 Button("Save Report…") { model.exportDiagnostics() }
             }
@@ -95,10 +95,11 @@ struct PortnautView: View {
         .tint(Palette.accent)
         .alert("Portnaut needs attention", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("Open Diagnostics") { model.page = .diagnostics; model.readLog(); model.error = nil }
-            Button("Report a Problem…") { model.error = nil; model.confirmingReport = true }
+            Button("Report a Problem…") { let shown = model.error; model.error = nil; model.reportProblem(message: shown) }
             Button("OK", role: .cancel) { model.error = nil }
         } message: { Text(model.error ?? "") }
         .modifier(ProblemAlerts(model: model))
+        .background(EmptyView().sheet(item: $model.reporting) { ReportSheet(draft: $0).environmentObject(model) })
         .sheet(isPresented: $model.showingNewBottle) { NewBottleSheet().environmentObject(model) }
         .background(EmptyView().sheet(isPresented: $model.showingWillItRun) { WillItRunSheet().environmentObject(model) })
         .alert("Portnaut was updated to \(model.updatedTo ?? "")", isPresented: Binding(get: { model.updatedTo != nil }, set: { if !$0 { model.updatedTo = nil } })) {

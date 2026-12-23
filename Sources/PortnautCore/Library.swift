@@ -28,6 +28,11 @@ public enum Launcher: String, Codable, CaseIterable, Sendable, Identifiable {
         default: []
         }
     }
+    /// The launchers whose logs a bottle's report holds: its own, and Ubisoft Connect, which Ubisoft's
+    /// games bring along and open whatever store they came from.
+    public static func diagnosed(in bottle: Bottle) -> [Launcher] {
+        (bottle.launcher.map { [$0] } ?? []) + (bottle.launcher == .ubisoft ? [] : [.ubisoft])
+    }
     public var title: String {
         switch self {
         case .ubisoft: "Ubisoft Connect"
@@ -192,7 +197,16 @@ public enum Launcher: String, Codable, CaseIterable, Sendable, Identifiable {
             "CommandLineAppend"="\(GraphicsProfile.softwareBrowserSwitches)"
 
             """
-        case .ubisoft, .ea, .epic, .gog:
+        case .ubisoft:
+            // Portnaut starts Connect with these (see `arguments`), but a game that opens Connect does not:
+            // its window was then fully transparent on DXMT and D3DMetal (tested). The entry is for upc.exe,
+            // which owns the window; UbisoftConnect.exe only starts it.
+            return """
+            [HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\upc.exe]
+            "CommandLineAppend"="\(GraphicsProfile.connectBrowserArguments.joined(separator: " "))"
+
+            """
+        case .ea, .epic, .gog:
             return ""
         }
     }
@@ -469,11 +483,11 @@ public struct Library: Codable, Sendable {
         let name = kept.joined(separator: " ")
         return name.isEmpty ? "Programs" : String(name.prefix(40))
     }
-    /// Folder-safe, unique among existing bottles.
-    public func newBottleID(for name: String) -> String {
+    /// Folder-safe, unique among existing bottles and not `taken` (a folder there that is not to be used).
+    public func newBottleID(for name: String, taken: (String) -> Bool = { _ in false }) -> String {
         let stem = Self.slug(name, fallback: "bottle")
         var candidate = stem, suffix = 2
-        while bottles.contains(where: { $0.id == candidate }) { candidate = "\(stem)-\(suffix)"; suffix += 1 }
+        while bottles.contains(where: { $0.id == candidate }) || taken(candidate) { candidate = "\(stem)-\(suffix)"; suffix += 1 }
         return candidate
     }
 }

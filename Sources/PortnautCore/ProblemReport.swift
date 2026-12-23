@@ -237,27 +237,30 @@ public enum ProblemReport {
         return "Portnaut report \(formatter.string(from: date)).txt"
     }
 
-    /// The email's subject and the text above the person's own words.
+    /// The email's subject. Its text is only what the person typed: a template with questions, and
+    /// later one line about the file, were in the way of that.
     public static func mailSubject(version: String, program: String?) -> String {
         "Portnaut \(version) problem" + (program.map { ": \($0)" } ?? "")
     }
-    public static func mailBody(fileName: String, attached: Bool, note: String = "") -> String {
-        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        let file = attached
-            ? "The report is attached: \(fileName)."
-            : "Please attach the report from your Downloads folder before you send this: \(fileName). Finder shows it selected."
-        return """
-        Hi,
+}
 
-        What I was doing when it went wrong:
-        \(note)
-
-        What I expected to happen:
-
-
-        \(file) It holds Portnaut's logs and settings, with my name, email addresses, passwords and tokens removed.
-        """
+/// The last report Portnaut made, so it can say so instead of making another for the same problem.
+public struct MadeReport: Codable, Equatable, Sendable {
+    /// Where the report was saved.
+    public var path: String
+    public var date: Date
+    /// The program or game it was about, when Portnaut knew.
+    public var program: String?
+    /// What the person wrote, which is the whole email.
+    public var note: String
+    /// Portnaut's version when it was made.
+    public var version: String
+    public init(path: String, date: Date, program: String?, note: String, version: String) {
+        self.path = path; self.date = date; self.program = program; self.note = note; self.version = version
     }
+    public var fileName: String { (path as NSString).lastPathComponent }
+    /// Within two days a new report is likely about the same problem.
+    public func isRecent(at now: Date = Date()) -> Bool { (0..<2 * 86400).contains(now.timeIntervalSince(date)) }
 }
 
 /// The Mac's model, chip and memory, for the top of a report.

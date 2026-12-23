@@ -102,13 +102,28 @@ extension WineService {
         let fm = FileManager.default
         let source = paths.snapshots(of: bottle).appendingPathComponent(snapshot.id).appendingPathComponent("prefix")
         guard fm.fileExists(atPath: source.path) else { throw PortnautError("That snapshot is no longer in Portnaut’s data folder.") }
-        try? await stop(bottle)
+        try await stopForRestore(bottle)
+        // The snapshot is cloned beside the prefix and swapped in at once, so a failure or a crash leaves the
+        // current prefix or the restored one in place, never none. What a restore that stopped part-way left at
+        // the clone's place goes first (attributesOfItem does not follow a symlink).
         let prefix = paths.bottle(bottle).prefix
-        if fm.fileExists(atPath: prefix.path) {
-            try takeSnapshot(of: bottle, label: "Before restoring “\(snapshot.label)”", automatic: true)
-            try fm.removeItem(at: prefix)
+        let staged = paths.bottles.appendingPathComponent(".\(bottle.id).restoring")
+        if (try? fm.attributesOfItem(atPath: staged.path)) != nil { try fm.removeItem(at: staged) }
+        func failed(_ code: Int32) -> PortnautError { PortnautError("Portnaut could not restore the snapshot (\(String(cString: strerror(code)))).") }
+        do {
+            guard clonefile(source.path, staged.path, 0) == 0 else { throw failed(errno) }
+            if fm.fileExists(atPath: prefix.path) {
+                try takeSnapshot(of: bottle, label: "Before restoring “\(snapshot.label)”", automatic: true)
+                guard renamex_np(staged.path, prefix.path, UInt32(RENAME_SWAP)) == 0 else { throw failed(errno) }
+            } else {
+                guard rename(staged.path, prefix.path) == 0 else { throw failed(errno) }
+            }
+        } catch {
+            try? fm.removeItem(at: staged)
+            throw error
         }
-        guard clonefile(source.path, prefix.path, 0) == 0 else { throw PortnautError("Portnaut could not restore the snapshot (\(String(cString: strerror(errno)))).") }
+        // The replaced prefix, already kept in the automatic snapshot. One left here is removed by the next restore.
+        try? fm.removeItem(at: staged)
         var restored = snapshot.bottle
         restored.id = bottle.id
         restored.name = (try? self.bottle(bottle.id).name) ?? bottle.name
@@ -118,6 +133,19 @@ extension WineService {
             if let now = current.first(where: { $0.id == restored.games[index].id }) { restored.games[index].performance = now.performance }
         }
         try save(restored)
+    }
+
+    /// Stops the bottle before a restore replaces its files, and refuses while a Wine server still runs for
+    /// its prefix. `wineserver -k` alone does not tell: it fails when no server runs, and gives up on a program
+    /// that does not quit. `wineserver -k0` only asks: it exits 0 when the prefix has a server and 1 when it has
+    /// none. Without a runtime there is no wineserver to ask, and nothing of the bottle can be running.
+    func stopForRestore(_ bottle: Bottle) async throws {
+        try? await stop(bottle)
+        let wineserver = paths.wineserver(for: bottle.renderer)
+        guard FileManager.default.isExecutableFile(atPath: wineserver.path) else { return }
+        let status = try await ProcessRunner.run(wineserver, ["-k0"], environment: environment(for: bottle), log: paths.sessionLog, timeout: 15, allowFailure: true)
+        guard status != 0 else { throw PortnautError("Quit the Windows programs running in \(bottle.name) first, then try again.") }
+        guard status == 1 else { throw PortnautError("Portnaut could not check whether \(bottle.name) is still running (wineserver exited with code \(status)). See session.log in Diagnostics for details.") }
     }
 
     /// Moves a snapshot to the Trash.
@@ -177,7 +205,7 @@ extension WineService {
     public func restoreSaves(_ backup: SaveBackup, to bottle: Bottle) async throws {
         let source = paths.saveBackups.appendingPathComponent(bottle.id).appendingPathComponent(backup.id).appendingPathComponent("drive_c")
         guard FileManager.default.fileExists(atPath: source.path) else { throw PortnautError("That backup is no longer in Portnaut Backups.") }
-        try? await stop(bottle)
+        try await stopForRestore(bottle)
         try takeSnapshot(of: bottle, label: "Before restoring saves from \(backup.id)", automatic: true)
         let drive = paths.bottle(bottle).drive
         _ = try await Task.detached { try Self.copyTree(from: source, to: drive, skipping: { _ in false }, overwrite: true) }.value
