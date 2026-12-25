@@ -37,8 +37,10 @@ install a game and play. Public beta.
 
 Steam, the EA app, Ubisoft Connect, the Epic Games Launcher, Battle.net, the Rockstar Games
 Launcher, GOG Galaxy and Amazon Games install in a few clicks, from their publishers' own installers,
-or run any Windows installer you choose. Each bottle picks its renderer: **DXMT**,
-**D3DMetal**, **DXVK** or Wine's own. Portnaut tells you which one a game should use and why.
+or run any Windows installer you choose. The Epic Games Launcher opens, but
+[can't install games under Wine yet](https://portnaut.com/guides/epic-games-on-mac/). Each bottle picks
+its renderer: **DXMT**, **D3DMetal**, **DXVK** or Wine's own. Portnaut tells you which one a game should
+use and why.
 
 <p align="center">
   <img src="docs/screenshots/bottles.png" width="880" alt="A bottle's settings: renderer choice with a recommendation, MetalFX and DLSS">
@@ -100,8 +102,9 @@ update from inside the app too, with a snapshot first and a way back.
 
 ### And also
 
-- **Games appear by themselves:** games from Steam, the EA app, the Epic Games Launcher, GOG and
-  Amazon Games join the library as they install; **Find Programs** lists anything else.
+- **Games appear by themselves:** Steam games join the library as they install. Portnaut looks for games
+  from the EA app, GOG and Amazon Games too, but we haven't tried that with real games yet.
+  **Find Programs** lists anything else, such as Battle.net and most Ubisoft games.
 - **Controllers:** recognised through SDL (Xbox, PlayStation, Switch and most others) and shown to
   games as Xbox controllers, with a test panel.
 - **Windows components:** Visual C++ runtimes, .NET Desktop Runtime 8, the DirectX 9–11 helper
@@ -113,8 +116,9 @@ update from inside the app too, with a snapshot first and a way back.
 - **Report a Problem:** when a game crashes Portnaut says so, keeps Wine's crash details in the log, asks what happened, and opens an email with your words and a report, with your name, email addresses and passwords left out of the report.
 - **Experimental:** MetalFX upscaling, and DLSS through MetalFX for games that offer DLSS.
 
-Tested most with Assassin's Creed III Remastered through Ubisoft Connect: missions play at about
-60 fps on an M4 Pro.
+Tested most with Assassin's Creed III Remastered through Ubisoft Connect: missions played at about
+60 fps on an M4 Pro in October 2026. We've tested most other launchers only up to their sign-in page,
+and the EA app up to its installer's agreement screen.
 
 ## Get started
 
@@ -138,8 +142,10 @@ Tested most with Assassin's Creed III Remastered through Ubisoft Connect: missio
 4. **Bottles › New Bottle…**: pick a launcher or an empty bottle. Install the launcher, sign in, and
    install a game.
 
-Step-by-step guides for Steam, the EA app and Ubisoft Connect, a comparison of the renderers, and
-answers to common questions are on **[portnaut.com](https://portnaut.com)**.
+Step-by-step [guides](https://portnaut.com/guides/) for Steam, Ubisoft Connect, the EA app, Epic Games,
+Battle.net and GOG, and for games such as GTA 5 and Red Dead Redemption 2, are on
+**[portnaut.com](https://portnaut.com)**, with a comparison of the renderers and
+[answers to common questions](https://portnaut.com/faq/).
 
 To check a download, compare `shasum -a 256 Portnaut-<version>.zip` in Terminal with the checksum on
 the release page.
@@ -184,13 +190,16 @@ Its logs stay on your Mac. A diagnostics report is a file you choose to save and
 - Games with kernel-level anti-cheat (for example EA Sports FC, Battlefield, Fortnite, Call of Duty
   and GTA Online) don't run under Wine, in Portnaut or anywhere else. Some online games may not allow
   Wine in their terms.
+- The Epic Games Launcher can't install games under Wine yet: its installer stops with error DP-06.
+  [What works today](https://portnaut.com/guides/epic-games-on-mac/).
 - DirectX 12 games need the D3DMetal renderer.
 - The Rockstar Games Launcher doesn't start on D3DMetal, so Rockstar bottles use DXMT or DXVK. In Red
-  Dead Redemption 2, choose Vulkan in its graphics settings.
+  Dead Redemption 2, choose Vulkan in its graphics settings. That game needs a Mac with at least 16 GB
+  of memory: [what each Mac did](https://portnaut.com/guides/red-dead-redemption-2-on-mac/#which-mac).
 - The windows of Steam, Battle.net, Rockstar's Social Club, GOG Galaxy and Amazon Games are drawn in
   software; games are not.
-- New and not yet tried with real games: Find My Best Setup's rounds, and Couch Mode with a controller.
-  Reports are welcome.
+- Not yet tried by us with real games: Find My Best Setup's rounds, and playing with a controller,
+  Couch Mode included. Reports are welcome.
 - Portnaut is in public beta: expect rough edges, and keep backups of saves you care about.
 
 ## Build from source
