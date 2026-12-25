@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/library.png" width="880" alt="Portnaut's library, with Assassin's Creed III Remastered ready to play">
+  <img src="docs/screenshots/library.png" width="880" alt="Portnaut's library, with a sample game ready to play">
 </p>
 
 Portnaut keeps each game launcher or game in its own **bottle**, a separate Windows environment, and
